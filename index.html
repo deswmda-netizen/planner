@@ -247,6 +247,8 @@ h1{font-family:var(--font-head);font-size:26px;margin:0;letter-spacing:-.5px}
 .grip svg{width:20px;height:20px;pointer-events:none}
 .sec .grip{margin:-8px -4px -8px 4px}
 body.dragging{-webkit-user-select:none;user-select:none;cursor:grabbing}
+body.dragging .tabs,body.dragging .fab{pointer-events:none}
+body.drag-row .grp .list:empty{min-height:44px}
 body.dragging .grip{cursor:grabbing}
 .drow.lifted,.grp.lifted{position:relative;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.28);background-color:var(--card);border-radius:var(--radius-sm);opacity:.96;transform:scale(1.015)}
 .grp.lifted{padding:0 6px 6px;outline:2px solid var(--accent)}

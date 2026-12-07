@@ -335,7 +335,7 @@ function render() {
   const tab = (id, label, icon) => `<button class="${S.tab === id ? 'on' : ''}" data-a="tab" data-tab="${id}">${icon}<span>${label}</span></button>`;
   root.innerHTML = `
     <div class="app">${body}</div>
-    ${S.tab === 'today' && S.ready ? `<button class="fab" data-a="addItem" aria-label="추가">${I.plus}</button>` : ''}
+    ${S.tab === 'today' && S.ready && !S.reorder ? `<button class="fab" data-a="addItem" aria-label="추가">${I.plus}</button>` : ''}
     <nav class="tabs"><div class="inner">
       ${tab('today', '하루', I.tToday)}${tab('routines', '루틴', I.tRoutine)}${tab('stats', '통계', I.tStats)}
     </div></nav>`;
@@ -438,7 +438,7 @@ function viewToday() {
     const dd = dayData(d), scope = S.settings.orderScope === 'day' ? 'day' : 'all';
     const hasDayOrder = !!(dd.catOrder || (dd.itemOrder && Object.keys(dd.itemOrder).length));
     if (ro) html += `<div class="robar">
-      <div class="robar-top"><span>≡ 를 끌어서 항목·카테고리 순서를 바꿔요</span><button class="pill toggle on" data-a="toggleReorder">완료</button></div>
+      <div class="robar-top"><span>≡ 를 끌어서 순서를 바꿔요. 다른 카테고리로 옮기면 카테고리도 바뀌어요</span><button class="pill toggle on" data-a="toggleReorder">완료</button></div>
       <div class="robar-row"><span>바꾼 순서 적용</span>
         <div class="seg mini"><button class="${scope === 'all' ? 'on' : ''}" data-a="orderScope" data-scope="all">모든 날</button><button class="${scope === 'day' ? 'on' : ''}" data-a="orderScope" data-scope="day">이 날만</button></div></div>
       ${hasDayOrder ? '<button class="robar-reset" data-a="resetDayOrder">이 날만 따로 정한 순서 지우기</button>' : ''}
@@ -625,7 +625,7 @@ function viewRoutines() {
   const row = r => `<button class="row ${r.until && r.until < t ? 'muted' : ''}" data-a="editRoutine" data-id="${r.id}">${inner(r)}</button>`;
   const drow = r => `<div class="row drow" data-key="r:${r.id}" data-kind="routine" data-id="${r.id}">${inner(r)}<span class="grip" data-drag="row" aria-label="끌어서 순서 바꾸기">${I.grip}</span></div>`;
   let html = `<div class="top"><h1>루틴</h1><div class="right">${S.reorder ? '<button class="pill toggle on" data-a="toggleReorder">완료</button>' : `<button class="pill icon" data-a="toggleReorder" aria-label="순서 편집" title="순서 편집">${I.sortI}</button><button class="pill" data-a="manageCats">카테고리 편집</button><button class="textbtn" data-a="addRoutine">+ 추가</button>`}</div></div>`;
-  if (S.reorder) html += `<p class="hint" style="margin-top:6px">≡ 를 끌어서 루틴·카테고리 순서를 바꿔요. 하루 탭 순서에도 똑같이 적용돼요.</p>`;
+  if (S.reorder) html += `<p class="hint" style="margin-top:6px">≡ 를 끌어서 루틴·카테고리 순서를 바꿔요. 다른 카테고리로 옮기면 카테고리도 바뀌어요. 하루 탭 순서에도 똑같이 적용돼요.</p>`;
   if (!active.length) html += `<div class="empty">아직 루틴이 없어요.<br>매일 반복할 일을 루틴으로 만들면 날마다 체크리스트에 자동으로 떠요.</div>`;
   html += `<div class="grps" data-box="cats">`;
   for (const { c, items } of groupByCat(active, r => r.cat)) {
@@ -1355,18 +1355,36 @@ document.addEventListener('touchend', e => {
 
 // ===== 끌어서 순서 바꾸기 (≡ 손잡이) =====
 let drag = null;
-function dragTarget(x, y) {
-  const el = document.elementFromPoint(x, y);
-  const sel = drag.grp ? '.grp' : '.drow';
-  const t = el?.closest(sel);
-  return t && t !== drag.item && t.parentElement === drag.box ? t : null;
+// 같은 목록 안에서 옮길 땐 끌고 있는 칸은 그대로 두고 주변 칸을 옮김 (손가락 추적이 끊기지 않게)
+function shiftTo(t, dir) {
+  const box = t.parentElement, kids = [...box.children], a = kids.indexOf(drag.item), b = kids.indexOf(t);
+  if (dir > 0 && b > a) { for (let i = a + 1; i <= b; i++) drag.item.before(kids[i]); }
+  else if (dir < 0 && b < a) { for (let i = a - 1; i >= b; i--) drag.item.after(kids[i]); }
+  else return;
+  drag.moved = true;
 }
-function dragMove() {
-  const t = dragTarget(drag.x, drag.y); if (!t) return;
-  const kids = [...drag.box.children], a = kids.indexOf(drag.item), b = kids.indexOf(t);
-  const r = t.getBoundingClientRect(), mid = r.top + r.height / 2;
-  if (b > a && drag.y > mid - r.height * 0.25) { t.after(drag.item); drag.moved = true; }
-  else if (b < a && drag.y < mid + r.height * 0.25) { t.before(drag.item); drag.moved = true; }
+function dragMove(dir) {
+  if (!dir) return;
+  const r = drag.item.getBoundingClientRect();
+  const el = document.elementFromPoint(r.left + r.width / 2, drag.y);
+  if (!el) return;
+  if (drag.grp) {
+    const t = el.closest('.grp');
+    if (t && t !== drag.item && t.parentElement === drag.box) shiftTo(t, dir);
+    return;
+  }
+  const t = el.closest('.drow');
+  if (t === drag.item) return;
+  const okList = l => l === drag.item.parentElement || (drag.root && l?.dataset.box === 'items' && l.closest('.grps') === drag.root && l.closest('.grp')?.dataset.cat !== OTHER_CAT.id);
+  if (t) {
+    if (t.parentElement === drag.item.parentElement) shiftTo(t, dir);
+    else if (okList(t.parentElement)) { dir > 0 ? t.before(drag.item) : t.after(drag.item); drag.moved = true; }
+    return;
+  }
+  // 다른 카테고리 제목/빈 곳 위로 오면 그 카테고리로
+  const g = drag.root && el.closest('.grp');
+  const list = g && g.querySelector('[data-box=items]');
+  if (list && list !== drag.item.parentElement && okList(list)) { dir > 0 ? list.prepend(drag.item) : list.append(drag.item); drag.moved = true; }
 }
 function dragLoop() {
   if (!drag) return;
@@ -1375,7 +1393,7 @@ function dragLoop() {
   let dy = 0;
   if (drag.y < edge) dy = -Math.ceil((edge - drag.y) / 6);
   else if (drag.y > h - edge - 60) dy = Math.ceil((drag.y - (h - edge - 60)) / 6);
-  if (dy) { if (scroller) scroller.scrollTop += dy; else scrollBy(0, dy); dragMove(); }
+  if (dy) { if (scroller) scroller.scrollTop += dy; else scrollBy(0, dy); dragMove(Math.sign(dy)); }
   requestAnimationFrame(dragLoop);
 }
 document.addEventListener('pointerdown', e => {
@@ -1383,7 +1401,8 @@ document.addEventListener('pointerdown', e => {
   const grp = g.dataset.drag === 'grp';
   const item = g.closest(grp ? '.grp' : '.drow'); if (!item) return;
   e.preventDefault();
-  drag = { item, grp, box: item.parentElement, x: e.clientX, y: e.clientY, moved: false, pid: e.pointerId };
+  const box = item.parentElement;
+  drag = { item, grp, box, from: box, root: !grp && box.dataset.box === 'items' ? box.closest('.grps') : null, x: e.clientX, y: e.clientY, moved: false, pid: e.pointerId };
   try { g.setPointerCapture(e.pointerId); } catch { }
   document.body.classList.add('dragging', grp ? 'drag-grp' : 'drag-row');
   item.classList.add('lifted');
@@ -1392,7 +1411,9 @@ document.addEventListener('pointerdown', e => {
 });
 document.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.pid) return;
-  e.preventDefault(); drag.x = e.clientX; drag.y = e.clientY; dragMove();
+  e.preventDefault();
+  const dir = Math.sign(e.clientY - drag.y);
+  drag.x = e.clientX; drag.y = e.clientY; dragMove(dir);
 }, { passive: false });
 const dragEnd = e => {
   if (!drag || (e && e.pointerId !== drag.pid)) return;
@@ -1414,18 +1435,28 @@ function commitOrder(d) {
     M.setDay(S.date, ['catOrder'], [...d.box.children].map(x => x.dataset.cat).filter(Boolean));
     render(); return;
   }
+  const to = d.item.parentElement;
+  if (kind === 'items' && to !== d.box) {
+    // 다른 카테고리로 옮김 → 카테고리 변경
+    const cat = to.closest('.grp')?.dataset.cat, id = d.item.dataset.id;
+    if (cat && cat !== OTHER_CAT.id) {
+      if (d.item.dataset.kind === 'routine') { const r = S.routines[id]; if (r) { S.routines[id] = { ...r, cat }; backend.set('routines', null, [id, 'cat'], cat); } }
+      else { const t = findTodo(id); if (t) { t.cat = cat; M.patch('todos', t, 'cat', cat); } }
+    }
+  }
+  const boxes = kind === 'items' && to !== d.box ? [d.box, to] : [d.box];
   if (kind === 'items' && dayOnly) {
-    [...d.box.querySelectorAll('.drow')].forEach((el, i) => {
+    boxes.forEach(bx => [...bx.querySelectorAll('.drow')].forEach((el, i) => {
       const k = `${el.dataset.kind}_${el.dataset.id}`;
       if (dd.itemOrder?.[k] !== i) M.setDay(S.date, ['itemOrder', k], i);
-    });
+    }));
     render(); return;
   }
   // '모든 날'로 바꾸면 이 날의 따로 정한 순서는 지워서 바로 보이게
   if (onDay && kind === 'cats' && dd.catOrder) M.setDay(S.date, ['catOrder'], DEL);
-  if (onDay && kind === 'items' && dd.itemOrder) [...d.box.querySelectorAll('.drow')].forEach(el => {
+  if (onDay && kind === 'items' && dd.itemOrder) boxes.forEach(bx => [...bx.querySelectorAll('.drow')].forEach(el => {
     const k = `${el.dataset.kind}_${el.dataset.id}`; if (k in dd.itemOrder) M.setDay(S.date, ['itemOrder', k], DEL);
-  });
+  }));
   if (kind === 'cats' || kind === 'catlist') {
     const shown = [...d.box.children].map(x => d.grp ? x.dataset.cat : x.dataset.id).filter(id => id && id !== OTHER_CAT.id);
     const cats = getCats(), set = new Set(shown), q = [...shown];
@@ -1439,7 +1470,7 @@ function commitOrder(d) {
     return;
   }
   // 항목: 이 목록 순서대로 0,1,2… 번호를 다시 매김 (바뀐 것만 저장)
-  [...d.box.querySelectorAll('.drow')].forEach((el, i) => {
+  boxes.forEach(bx => [...bx.querySelectorAll('.drow')].forEach((el, i) => {
     const id = el.dataset.id;
     if (el.dataset.kind === 'routine') {
       const r = S.routines[id];
@@ -1448,7 +1479,7 @@ function commitOrder(d) {
       const t = findTodo(id);
       if (t && t.order !== i) { t.order = i; M.patch('todos', t, 'order', i); }
     }
-  });
+  }));
   render();
 }
 
