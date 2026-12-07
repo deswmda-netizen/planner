@@ -106,6 +106,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   grip: '<svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   sortI: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -383,9 +384,13 @@ function taskRow(x, mode) {
   </div>`;
 }
 
+// 접기/펼치기 상태 (계정에 저장 → 폰·PC 같이)
+const isFolded = id => !!S.settings.folded?.[id];
+const foldBtn = (id, label) => `<span class="fold" aria-hidden="true">${I.chev}</span>`;
 function catGroup(c, count, listHtml) {
   const canDrag = S.reorder && c.id !== OTHER_CAT.id;
-  return `<div class="grp" data-cat="${esc(c.id)}"><div class="sec" style="--c:${c.color}"><span class="dot"></span>${esc(c.name)}<span class="count">${count}</span>${canDrag ? `<span class="grip" data-drag="grp" aria-label="카테고리 순서 바꾸기">${I.grip}</span>` : ''}</div>${listHtml}</div>`;
+  const f = isFolded(c.id);
+  return `<div class="grp ${f ? 'folded' : ''}" data-cat="${esc(c.id)}"><div class="sec foldable" style="--c:${c.color}" data-a="toggleFold" data-id="${esc(c.id)}" role="button" aria-expanded="${!f}"><span class="dot"></span>${esc(c.name)}${foldBtn()}<span class="count">${count}</span>${canDrag ? `<span class="grip" data-drag="grp" data-a="noop" aria-label="카테고리 순서 바꾸기">${I.grip}</span>` : ''}</div>${listHtml}</div>`;
 }
 
 function viewToday() {
@@ -484,8 +489,9 @@ function viewToday() {
     }
     if (doneLast && !pend.length) html += `<div class="empty" style="padding:22px 12px">오늘 할 일을 모두 끝냈어요.</div>`;
     if (fin.length) {
-      html += `<div class="sec">완료<span class="count">${fin.length}</span></div>
-        <div class="list">${fin.map(x => taskRow(x, mode)).join('')}</div>`;
+      const f = isFolded('__done');
+      html += `<div class="grp ${f ? 'folded' : ''}"><div class="sec foldable" data-a="toggleFold" data-id="__done" role="button" aria-expanded="${!f}">완료${foldBtn()}<span class="count">${fin.length}</span></div>
+        <div class="list">${fin.map(x => taskRow(x, mode)).join('')}</div></div>`;
     }
   }
 
@@ -1168,6 +1174,13 @@ const A = {
   resetDayOrder() {
     if (!confirm('이 날만 따로 정한 순서를 지우고 기본 순서로 돌릴까요?')) return;
     M.setDay(S.date, ['catOrder'], DEL); M.setDay(S.date, ['itemOrder'], DEL); render();
+  },
+  noop() { },
+  toggleFold(el) {
+    const id = el.dataset.id, v = !isFolded(id);
+    S.settings = { ...S.settings, folded: { ...(S.settings.folded || {}), [id]: v } };
+    backend.set('settings', null, ['folded', id], v ? true : DEL);
+    render();
   },
   toggleReorder() { S.reorder = !S.reorder; render(); },
   sortMode(el) { S.settings = { ...S.settings, sortMode: el.dataset.mode }; backend.set('settings', null, ['sortMode'], el.dataset.mode); render(); },

@@ -263,6 +263,12 @@ body.drag-grp .grp .sec{margin:8px 4px;padding:12px 6px;border-radius:var(--radi
 .robar-top,.robar-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .robar span{font-size:13px;color:var(--sub)}
 .robar-reset{align-self:flex-start;font-size:13px;color:var(--danger);padding:2px 0}
+.sec.foldable{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.fold{display:grid;place-items:center;width:18px;height:18px;color:var(--sub);transition:transform .18s}
+.fold svg{width:15px;height:15px}
+.grp.folded .fold{transform:rotate(-90deg)}
+.grp.folded > .list{display:none}
+.grp.folded > .sec{margin-bottom:0}
 .chip-edit{padding:8px 12px;border-radius:999px;font-size:14px;color:var(--sub);border:var(--bw) dashed var(--line2)}
 .swatches{display:flex;flex-wrap:wrap;gap:10px}
 .sw{position:relative}
