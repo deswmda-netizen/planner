@@ -7,7 +7,8 @@ const DEFAULT_CATS = [
   { id: 'meet', name: '약속', slot: 5 },
 ];
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
-const withColor = c => ({ ...c, color: `var(--cat-${c.slot || 8})` });
+const validHex = v => /^#[0-9a-f]{6}$/i.test(v || '');
+const withColor = c => ({ ...c, color: validHex(c.custom) ? c.custom : `var(--cat-${c.slot || 8})` });
 // 카테고리 목록은 설정(계정)에 저장 — 없으면 기본값
 function getCats() {
   const list = S.settings?.categories;
@@ -268,11 +269,11 @@ function dayItems(date) {
   const occ = Object.values(S.routines).filter(r => occurs(r, date));
   const routines = occ.filter(r => !day.skip?.[r.id]).map(r => ({
     kind: 'routine', id: r.id, title: r.title, cat: r.cat, done: !!day.checks?.[r.id],
-    memo: day.memos?.[r.id] || '', sort: r.order || 0, link: r.link || '',
+    memo: day.memos?.[r.id] || '', sort: r.order || 0, link: r.link || '', time: r.time || '',
   }));
   const skipped = occ.filter(r => day.skip?.[r.id]);
   const todos = Object.values(m.todos || {}).filter(t => t.date === date).map(t => ({
-    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: 1e13 + (t.created || 0), link: t.link || '',
+    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: 1e13 + (t.created || 0), link: t.link || '', time: t.time || '',
   }));
   const events = Object.values(m.events || {}).filter(e => e.date === date)
     .sort((a, b) => (a.start || '').localeCompare(b.start || '') || (a.created || 0) - (b.created || 0));
@@ -300,6 +301,8 @@ function render() {
   else if (S.tab === 'calendar') body = viewCalendar();
   else if (S.tab === 'routines') body = viewRoutines();
   else body = viewStats();
+  const prevPos = {};
+  root.querySelectorAll('[data-key]').forEach(el => { prevPos[el.dataset.key] = el.getBoundingClientRect().top; });
   const tab = (id, label, icon) => `<button class="${S.tab === id ? 'on' : ''}" data-a="tab" data-tab="${id}">${icon}<span>${label}</span></button>`;
   root.innerHTML = `
     <div class="app">${body}</div>
@@ -307,6 +310,14 @@ function render() {
     <nav class="tabs"><div class="inner">
       ${tab('today', '하루', I.tToday)}${tab('calendar', '달력', I.tCal)}${tab('routines', '루틴', I.tRoutine)}${tab('stats', '통계', I.tStats)}
     </div></nav>`;
+  // 체크로 순서가 바뀐 항목이 스르륵 이동하도록
+  if (Object.keys(prevPos).length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    root.querySelectorAll('[data-key]').forEach(el => {
+      const p = prevPos[el.dataset.key]; if (p == null) return;
+      const d = p - el.getBoundingClientRect().top;
+      if (Math.abs(d) > 2) el.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+  }
 }
 
 function viewLogin() {
@@ -323,12 +334,17 @@ function viewLogin() {
   </div>`;
 }
 
-function taskRow(x) {
-  const c = catOf(x.cat).color;
-  return `<div class="row ${x.done ? 'done' : ''}" style="--c:${c}">
+function taskRow(x, mode) {
+  const c = catOf(x.cat);
+  const key = `${S.date}:${x.kind}:${x.id}`;
+  const lead = mode === 'time' ? `<span class="time tl">${x.time ? esc(x.time) : '—'}</span>` : '';
+  const tm = mode !== 'time' && x.time ? `<span class="tm">${esc(x.time)}</span>` : '';
+  const catTag = mode === 'time' ? `<span class="ctag"><i class="dot"></i>${esc(c.name)}</span>` : '';
+  return `<div class="row ${x.done ? 'done' : ''}" data-key="${key}" style="--c:${c.color}">
     <button class="check" data-a="toggle" data-kind="${x.kind}" data-id="${x.id}" aria-label="완료 표시">${I.check}</button>
+    ${lead}
     <button class="body" data-a="openItem" data-kind="${x.kind}" data-id="${x.id}">
-      <span class="title">${esc(x.title)}</span>${x.memo ? `<span class="memo">${esc(x.memo)}</span>` : ''}
+      <span class="title">${tm}${esc(x.title)}</span>${x.memo ? `<span class="memo">${esc(x.memo)}</span>` : ''}${catTag}
     </button>
     ${linkBtn(x.link)}
     ${x.kind === 'routine' ? '<span class="tag">루틴</span>' : ''}
@@ -371,10 +387,36 @@ function viewToday() {
     html += `<div class="empty">이 날은 할 일이 없어요.<br>+ 버튼으로 추가하거나 루틴 탭에서 루틴을 만들어 보세요.</div>`;
   }
 
-  for (const { c, items } of groupByCat(info.tasks, x => x.cat)) {
-    const dn = items.filter(x => x.done).length;
-    html += `<div class="sec" style="--c:${c.color}"><span class="dot"></span>${c.name}<span class="count">${dn}/${items.length}</span></div>
-      <div class="list">${items.map(taskRow).join('')}</div>`;
+  if (info.tasks.length) {
+    const mode = S.settings.sortMode === 'time' ? 'time' : 'cat';
+    const doneLast = S.settings.doneLast !== false;
+    html += `<div class="viewbar">
+      <div class="seg mini">
+        <button class="${mode === 'cat' ? 'on' : ''}" data-a="sortMode" data-mode="cat">카테고리별</button>
+        <button class="${mode === 'time' ? 'on' : ''}" data-a="sortMode" data-mode="time">시간순</button>
+      </div>
+      <button class="pill toggle ${doneLast ? 'on' : ''}" data-a="toggleDoneLast" aria-pressed="${doneLast}">${doneLast ? I.check : ''}완료 아래로</button>
+    </div>`;
+    const byTime = (a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || '').localeCompare(b.time || '');
+    const pend = doneLast ? info.tasks.filter(x => !x.done) : info.tasks;
+    const fin = doneLast ? info.tasks.filter(x => x.done) : [];
+    if (mode === 'cat') {
+      for (const { c, items } of groupByCat(pend, x => x.cat)) {
+        const all = info.tasks.filter(x => (catOf(x.cat).id === c.id));
+        const dn = all.filter(x => x.done).length;
+        items.sort((a, b) => byTime(a, b) || a.sort - b.sort);
+        html += `<div class="sec" style="--c:${c.color}"><span class="dot"></span>${esc(c.name)}<span class="count">${dn}/${all.length}</span></div>
+          <div class="list">${items.map(x => taskRow(x, 'cat')).join('')}</div>`;
+      }
+    } else if (pend.length) {
+      const items = [...pend].sort((a, b) => byTime(a, b) || catIndex(a.cat) - catIndex(b.cat) || a.sort - b.sort);
+      html += `<div class="sec">시간순</div><div class="list">${items.map(x => taskRow(x, 'time')).join('')}</div>`;
+    }
+    if (doneLast && !pend.length) html += `<div class="empty" style="padding:22px 12px">오늘 할 일을 모두 끝냈어요.</div>`;
+    if (fin.length) {
+      html += `<div class="sec">완료<span class="count">${fin.length}</span></div>
+        <div class="list">${fin.map(x => taskRow(x, mode)).join('')}</div>`;
+    }
   }
 
   if (info.skipped.length) {
@@ -451,7 +493,7 @@ function viewRoutines() {
   const ended = all.filter(r => r.until && r.until < t);
   const row = r => `<button class="row ${r.until && r.until < t ? 'muted' : ''}" data-a="editRoutine" data-id="${r.id}">
       <span class="body"><span class="title">${esc(r.title)}</span>
-      <span class="memo">${schedText(r)}${r.from > t ? ` · ${fmtMD(r.from)}부터` : ''}${r.until ? ` · ${fmtMD(r.until)}까지` : ''}</span></span></button>`;
+      <span class="memo">${schedText(r)}${r.time ? ` · ${esc(r.time)}` : ''}${r.from > t ? ` · ${fmtMD(r.from)}부터` : ''}${r.until ? ` · ${fmtMD(r.until)}까지` : ''}</span></span></button>`;
   let html = `<div class="top"><h1>루틴</h1><button class="textbtn" data-a="addRoutine">+ 추가</button></div>`;
   if (!active.length) html += `<div class="empty">아직 루틴이 없어요.<br>매일 반복할 일을 루틴으로 만들면 날마다 체크리스트에 자동으로 떠요.</div>`;
   for (const { c, items } of groupByCat(active, r => r.cat)) {
@@ -572,6 +614,7 @@ function itemSheet(kind, obj) {
       <label class="field"><span>제목</span><input class="inp" name="title" value="${esc(obj?.title || '')}" autocomplete="off" enterkeyhint="done"></label>
       <div class="field"><span>카테고리</span>${catChips(getCats(), cat)}</div>
       <label class="field"><span>날짜</span><input class="inp" type="date" name="date" value="${obj?.date || S.date}"></label>
+      <label class="field only-todo"><span>시간 (선택)</span><input class="inp" type="time" name="time" value="${obj?.time || ''}"></label>
       <div class="field only-event"><span>시간 (비워두면 종일)</span>
         <div class="timerow"><input class="inp" type="time" name="start" value="${obj?.start || ''}"><span>–</span><input class="inp" type="time" name="end" value="${obj?.end || ''}"></div></div>
       <label class="field"><span>바로가기 링크 (선택)</span><input class="inp" name="link" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://..." value="${esc(obj?.link || '')}"></label>
@@ -612,6 +655,7 @@ function routineSheet(r) {
       <label class="field"><span>이름</span><input class="inp" name="title" value="${esc(r?.title || '')}" placeholder="예: 헬스 1시간" autocomplete="off" enterkeyhint="done"></label>
       <div class="field"><span>카테고리</span>${catChips(getCats(), r?.cat || prefCat('exercise'))}</div>
       <label class="field"><span>바로가기 링크 (선택)</span><input class="inp" name="link" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://..." value="${esc(r?.link || '')}"></label>
+      <label class="field"><span>시간 (선택)</span><input class="inp" type="time" name="time" value="${r?.time || ''}"></label>
       <div class="field"><span>반복</span>${segRadio('rtype', [['daily', '매일'], ['weekly', '요일'], ['interval', '간격'], ['monthly', '매월']], type)}</div>
       <div class="field only-weekly"><span>요일 선택</span><div class="chips days">${dayChips}</div></div>
       <div class="field only-interval"><span>며칠마다 (2 = 격일)</span><div class="inline"><input class="inp" type="number" name="every" min="2" max="60" inputmode="numeric" value="${r?.every || 2}"><span>일마다</span></div></div>
@@ -647,7 +691,7 @@ function catList() {
     </div>`).join('')}</div>`;
 }
 function saveCats(list) {
-  const clean = list.map(({ id, name, slot }) => ({ id, name, slot }));
+  const clean = list.map(({ id, name, slot, custom }) => ({ id, name, slot, custom: validHex(custom) ? custom : '' }));
   S.settings = { ...S.settings, categories: clean };
   backend.set('settings', null, ['categories'], clean);
   render();
@@ -661,7 +705,11 @@ function catSheet(c) {
     <form id="f" onsubmit="return false">
       <label class="field"><span>이름</span><input class="inp" name="name" value="${esc(c?.name || '')}" maxlength="12" placeholder="예: 독서, 집안일" autocomplete="off" enterkeyhint="done"></label>
       <div class="field"><span>색 (테마마다 어울리는 색으로 바뀌어요)</span>
-        <div class="swatches">${SLOTS.map(n => `<label class="sw" style="--c:var(--cat-${n})"><input type="radio" name="slot" value="${n}" ${n === slot ? 'checked' : ''}><span></span></label>`).join('')}</div></div>
+        <div class="swatches">${SLOTS.map(n => `<label class="sw" style="--c:var(--cat-${n})"><input type="radio" name="slot" value="${n}" ${n === slot && !validHex(c?.custom) ? 'checked' : ''}><span></span></label>`).join('')}
+          <label class="sw custom" style="--c:${validHex(c?.custom) ? c.custom : '#888888'}"><input type="radio" name="slot" value="custom" ${validHex(c?.custom) ? 'checked' : ''}><span></span>
+            <input type="color" name="customColor" value="${validHex(c?.custom) ? c.custom : '#888888'}" aria-label="직접 색 고르기"></label>
+        </div>
+        <p class="hint">마지막 무지개 칸은 원하는 색을 직접 고르는 칸이에요. 직접 고른 색은 테마를 바꿔도 그대로예요.</p></div>
       ${isNew ? '' : '<button class="btn danger" data-a="deleteCat">카테고리 삭제</button><p class="hint">삭제해도 이미 만든 루틴·할 일·기록은 지워지지 않고 "기타"로 표시돼요. 나중에 각 항목에서 다른 카테고리로 바꿀 수 있어요.</p>'}
       <button class="btn" data-a="settings">설정으로 돌아가기</button>
     </form>`);
@@ -736,7 +784,7 @@ const A = {
     const coll = kind === 'event' ? 'events' : 'todos';
     let obj;
     if (kind === 'event') obj = { ...(F.obj || { id: newId(), created: Date.now() }), ...base, start: fd.get('start') || '', end: fd.get('end') || '' };
-    else obj = { ...(F.obj || { id: newId(), done: false, created: Date.now() }), ...base };
+    else obj = { ...(F.obj || { id: newId(), done: false, created: Date.now() }), ...base, time: fd.get('time') || '' };
     if (F.obj && ymOf(F.obj.date) !== ymOf(date)) M.remove(coll, F.obj);
     M.put(coll, obj);
     closeSheet();
@@ -785,7 +833,7 @@ const A = {
     const data = {
       title, cat: fd.get('cat') || 'exercise', type,
       days: type === 'weekly' ? days : [], every: type === 'interval' ? every : 0,
-      monthDays: type === 'monthly' ? monthDays : [], until, link,
+      monthDays: type === 'monthly' ? monthDays : [], until, link, time: fd.get('time') || '',
     };
     if (!ex) {
       M.saveRoutine({ id: newId(), ...data, from, anchor: from, order: Date.now(), created: Date.now(), prev: null });
@@ -838,6 +886,8 @@ const A = {
   statsPrev() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, -7) : addMonths(ymOf(S.statsRef), -1) + '-01'; render(); },
   statsNext() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, 7) : addMonths(ymOf(S.statsRef), 1) + '-01'; render(); },
   settings() { settingsSheet(); },
+  sortMode(el) { S.settings = { ...S.settings, sortMode: el.dataset.mode }; backend.set('settings', null, ['sortMode'], el.dataset.mode); render(); },
+  toggleDoneLast() { const v = S.settings.doneLast === false; S.settings = { ...S.settings, doneLast: v }; backend.set('settings', null, ['doneLast'], v); render(); },
   addCat() { catSheet(null); },
   editCat(el) { const c = getCats().find(x => x.id === el.dataset.id); if (c) catSheet(c); },
   moveCat(el) {
@@ -851,11 +901,13 @@ const A = {
     const fd = new FormData($('#f'));
     const name = (fd.get('name') || '').trim();
     if (!name) return toast('이름을 입력하세요');
-    const slot = Number(fd.get('slot')) || 1;
+    const isCustom = fd.get('slot') === 'custom';
+    const slot = isCustom ? (F.obj?.slot || 8) : (Number(fd.get('slot')) || 1);
+    const custom = isCustom && validHex(fd.get('customColor')) ? fd.get('customColor') : '';
     const cs = getCats();
     if (cs.some(x => x.name === name && x.id !== F.obj?.id)) return toast('같은 이름이 이미 있어요');
-    if (F.obj) saveCats(cs.map(x => x.id === F.obj.id ? { ...x, name, slot } : x));
-    else saveCats([...cs, { id: 'c' + newId(), name, slot }]);
+    if (F.obj) saveCats(cs.map(x => x.id === F.obj.id ? { ...x, name, slot, custom } : x));
+    else saveCats([...cs, { id: 'c' + newId(), name, slot, custom }]);
     settingsSheet();
   },
   deleteCat() {
@@ -919,6 +971,7 @@ document.addEventListener('change', e => {
   const form = el.closest('form');
   if (!form) return;
   if (el.name === 'rtype') form.dataset.rtype = el.value;
+  if (el.name === 'customColor') { const lab = el.closest('.sw'); lab.style.setProperty('--c', el.value); lab.querySelector('[name=slot]').checked = true; }
   if (el.name === 'type') {
     form.dataset.type = el.value;
     const cur = form.querySelector('[name=cat]:checked')?.value;

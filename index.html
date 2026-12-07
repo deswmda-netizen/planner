@@ -180,7 +180,18 @@ h1{font-family:var(--font-head);font-size:26px;margin:0;letter-spacing:-.5px}
 .sec{display:flex;align-items:center;gap:8px;margin:24px 4px 8px;font-family:var(--font-head);font-size:14px;font-weight:600;color:var(--sub)}
 .sec .count{margin-left:auto;font-weight:500;font-family:var(--font)}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--c,var(--accent));flex:none;display:inline-block}
-.list{overflow:hidden}
+.list{position:relative}
+.row{background:transparent}
+.viewbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:16px 0 -8px}
+.seg.mini{flex:none;width:auto}
+.seg.mini button{padding:6px 12px;font-size:13px;white-space:nowrap}
+.pill.toggle{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--sub)}
+.pill.toggle svg{width:14px;height:14px}
+.pill.toggle.on{color:var(--accent);border-color:var(--accent)}
+.tm{font-size:13px;font-weight:600;color:var(--accent);margin-right:6px;font-variant-numeric:tabular-nums}
+.time.tl{min-width:44px;font-size:13px}
+.ctag{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--sub);margin-top:2px}
+.ctag .dot{width:7px;height:7px}
 .row{display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:54px;border-top:1px solid var(--sep);width:100%}
 .row:first-child{border-top:0}
 .check{width:28px;height:28px;border-radius:50%;border:2px solid var(--line2);flex:none;display:grid;place-items:center;color:transparent}
@@ -202,6 +213,9 @@ h1{font-family:var(--font-head);font-size:26px;margin:0;letter-spacing:-.5px}
 .sw{position:relative}
 .sw input{position:absolute;opacity:0;pointer-events:none}
 .sw span{display:block;width:38px;height:38px;border-radius:50%;background:var(--c);border:3px solid transparent;box-shadow:0 0 0 1px var(--line)}
+.sw.custom span{background:conic-gradient(#ff5f5f,#ffc94d,#5fd36b,#4dc3ff,#9b7bff,#ff5fd0,#ff5f5f);position:relative}
+.sw.custom span::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--c)}
+.sw.custom input[type=color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;pointer-events:auto}
 .sw input:checked+span{border-color:var(--sheet-bg);box-shadow:0 0 0 2.5px var(--text)}
 .tag{font-size:11px;color:var(--sub);border:1px solid var(--line2);border-radius:6px;padding:1px 6px;flex:none}
 .time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--sub);flex:none;min-width:92px}
@@ -289,7 +303,8 @@ textarea.inp{resize:vertical;min-height:96px}
 .days .chip span{width:42px;justify-content:center;padding:8px 0}
 .inline{display:flex;align-items:center;gap:8px}
 .inline .inp{width:90px}
-.only-event,.only-weekly,.only-interval,.only-monthly{display:none}
+.only-event,.only-todo,.only-weekly,.only-interval,.only-monthly{display:none}
+form[data-type="todo"] .only-todo,
 form[data-type="event"] .only-event,
 form[data-rtype="weekly"] .only-weekly,
 form[data-rtype="interval"] .only-interval,
