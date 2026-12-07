@@ -104,6 +104,8 @@ const linkBtn = url => url ? `<a class="linkout" href="${esc(url)}" target="_bla
 const I = {
   ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  grip: '<svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  sortI: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -300,7 +302,7 @@ function dayItems(date) {
   }));
   const skipped = occ.filter(r => day.skip?.[r.id]);
   const todos = Object.values(m.todos || {}).filter(t => t.date === date).map(t => ({
-    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: 1e13 + (t.created || 0), link: t.link || '', time: t.time || '',
+    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: typeof t.order === 'number' ? t.order : 1e13 + (t.created || 0), link: t.link || '', time: t.time || '',
   }));
   const events = Object.values(m.events || {}).filter(e => e.date === date)
     .sort((a, b) => (a.start || '').localeCompare(b.start || '') || (a.created || 0) - (b.created || 0));
@@ -368,7 +370,8 @@ function taskRow(x, mode) {
   const late = x.time && !x.done && S.date === todayStr() && x.time < nowHM();
   const tm = mode !== 'time' && x.time ? `<span class="tm ${late ? 'late' : ''}">${esc(x.time)}</span>` : '';
   const catTag = mode === 'time' ? `<span class="ctag"><i class="dot"></i>${esc(c.name)}</span>` : '';
-  return `<div class="row ${x.done ? 'done' : ''}" data-key="${key}" style="--c:${c.color}">
+  const grip = S.reorder ? `<span class="grip" data-drag="row" aria-label="끌어서 순서 바꾸기">${I.grip}</span>` : '';
+  return `<div class="row drow ${x.done ? 'done' : ''}" data-key="${key}" data-kind="${x.kind}" data-id="${x.id}" style="--c:${c.color}">
     <button class="check" data-a="toggle" data-kind="${x.kind}" data-id="${x.id}" aria-label="완료 표시">${I.check}</button>
     ${lead}
     <button class="body" data-a="openItem" data-kind="${x.kind}" data-id="${x.id}">
@@ -376,7 +379,13 @@ function taskRow(x, mode) {
     </button>
     ${linkBtn(x.link)}
     ${x.kind === 'routine' ? '<span class="tag">루틴</span>' : ''}
+    ${grip}
   </div>`;
+}
+
+function catGroup(c, count, listHtml) {
+  const canDrag = S.reorder && c.id !== OTHER_CAT.id;
+  return `<div class="grp" data-cat="${esc(c.id)}"><div class="sec" style="--c:${c.color}"><span class="dot"></span>${esc(c.name)}<span class="count">${count}</span>${canDrag ? `<span class="grip" data-drag="grp" aria-label="카테고리 순서 바꾸기">${I.grip}</span>` : ''}</div>${listHtml}</div>`;
 }
 
 function viewToday() {
@@ -423,26 +432,30 @@ function viewToday() {
   }
 
   if (info.tasks.length) {
-    const mode = S.settings.sortMode === 'time' ? 'time' : 'cat';
-    const doneLast = S.settings.doneLast !== false;
-    html += `<div class="viewbar">
+    const ro = !!S.reorder;
+    const mode = ro || S.settings.sortMode !== 'time' ? 'cat' : 'time';
+    const doneLast = !ro && S.settings.doneLast !== false;
+    if (ro) html += `<div class="viewbar ro"><span>≡ 를 끌어서 항목·카테고리 순서를 바꿔요</span><button class="pill toggle on" data-a="toggleReorder">완료</button></div>`;
+    else html += `<div class="viewbar">
       <div class="seg mini">
         <button class="${mode === 'cat' ? 'on' : ''}" data-a="sortMode" data-mode="cat">카테고리별</button>
         <button class="${mode === 'time' ? 'on' : ''}" data-a="sortMode" data-mode="time">시간순</button>
       </div>
-      <button class="pill toggle ${doneLast ? 'on' : ''}" data-a="toggleDoneLast" aria-pressed="${doneLast}">${doneLast ? I.check : ''}완료 아래로</button>
+      <div class="vb-r"><button class="pill toggle ${doneLast ? 'on' : ''}" data-a="toggleDoneLast" aria-pressed="${doneLast}">${doneLast ? I.check : ''}완료 아래로</button>
+      <button class="pill icon" data-a="toggleReorder" aria-label="순서 편집" title="순서 편집">${I.sortI}</button></div>
     </div>`;
     const byTime = (a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || '').localeCompare(b.time || '');
     const pend = doneLast ? info.tasks.filter(x => !x.done) : info.tasks;
     const fin = doneLast ? info.tasks.filter(x => x.done) : [];
     if (mode === 'cat') {
+      html += `<div class="grps" data-box="cats">`;
       for (const { c, items } of groupByCat(pend, x => x.cat)) {
         const all = info.tasks.filter(x => (catOf(x.cat).id === c.id));
         const dn = all.filter(x => x.done).length;
-        items.sort((a, b) => byTime(a, b) || a.sort - b.sort);
-        html += `<div class="sec" style="--c:${c.color}"><span class="dot"></span>${esc(c.name)}<span class="count">${dn}/${all.length}</span></div>
-          <div class="list">${items.map(x => taskRow(x, 'cat')).join('')}</div>`;
+        items.sort((a, b) => a.sort - b.sort);
+        html += catGroup(c, `${dn}/${all.length}`, `<div class="list" data-box="items">${items.map(x => taskRow(x, 'cat')).join('')}</div>`);
       }
+      html += `</div>`;
     } else if (pend.length) {
       const items = [...pend].sort((a, b) => byTime(a, b) || catIndex(a.cat) - catIndex(b.cat) || a.sort - b.sort);
       const rows = items.map(x => taskRow(x, 'time'));
@@ -553,16 +566,19 @@ function viewRoutines() {
   const all = Object.values(S.routines).filter(r => !hasSuccessor(r.id));
   const active = all.filter(r => !r.until || r.until >= t);
   const ended = all.filter(r => r.until && r.until < t);
-  const row = r => `<button class="row ${r.until && r.until < t ? 'muted' : ''}" data-a="editRoutine" data-id="${r.id}">
-      <span class="body"><span class="title">${esc(r.title)}</span>
-      <span class="memo">${schedText(r)}${r.time ? ` · ${esc(r.time)}` : ''}${r.from > t ? ` · ${fmtMD(r.from)}부터` : ''}${r.until ? ` · ${fmtMD(r.until)}까지` : ''}</span></span></button>`;
-  let html = `<div class="top"><h1>루틴</h1><div class="right"><button class="pill" data-a="manageCats">카테고리 편집</button><button class="textbtn" data-a="addRoutine">+ 추가</button></div></div>`;
+  const inner = r => `<span class="body"><span class="title">${esc(r.title)}</span>
+      <span class="memo">${schedText(r)}${r.time ? ` · ${esc(r.time)}` : ''}${r.from > t ? ` · ${fmtMD(r.from)}부터` : ''}${r.until ? ` · ${fmtMD(r.until)}까지` : ''}</span></span>`;
+  const row = r => `<button class="row ${r.until && r.until < t ? 'muted' : ''}" data-a="editRoutine" data-id="${r.id}">${inner(r)}</button>`;
+  const drow = r => `<div class="row drow" data-key="r:${r.id}" data-kind="routine" data-id="${r.id}">${inner(r)}<span class="grip" data-drag="row" aria-label="끌어서 순서 바꾸기">${I.grip}</span></div>`;
+  let html = `<div class="top"><h1>루틴</h1><div class="right">${S.reorder ? '<button class="pill toggle on" data-a="toggleReorder">완료</button>' : `<button class="pill icon" data-a="toggleReorder" aria-label="순서 편집" title="순서 편집">${I.sortI}</button><button class="pill" data-a="manageCats">카테고리 편집</button><button class="textbtn" data-a="addRoutine">+ 추가</button>`}</div></div>`;
+  if (S.reorder) html += `<p class="hint" style="margin-top:6px">≡ 를 끌어서 루틴·카테고리 순서를 바꿔요. 하루 탭 순서에도 똑같이 적용돼요.</p>`;
   if (!active.length) html += `<div class="empty">아직 루틴이 없어요.<br>매일 반복할 일을 루틴으로 만들면 날마다 체크리스트에 자동으로 떠요.</div>`;
+  html += `<div class="grps" data-box="cats">`;
   for (const { c, items } of groupByCat(active, r => r.cat)) {
     const list = items.sort((a, b) => (a.order || 0) - (b.order || 0));
-    html += `<div class="sec" style="--c:${c.color}"><span class="dot"></span>${c.name}<span class="count">${list.length}개</span></div>
-      <div class="list">${list.map(row).join('')}</div>`;
+    html += catGroup(c, `${list.length}개`, `<div class="list" data-box="items">${list.map(S.reorder ? drow : row).join('')}</div>`);
   }
+  html += `</div>`;
   if (ended.length) {
     html += `<div class="sec">종료된 루틴</div><div class="list">${ended.map(row).join('')}</div>
       <p class="hint">종료된 루틴의 지난 체크 기록은 그대로 남아 있어요.</p>`;
@@ -815,12 +831,11 @@ function themeGrid() {
 
 function catList() {
   const cs = getCats();
-  return `<div class="list" id="catList">${cs.map((c, i) => `
-    <div class="catrow2" style="--c:${c.color}">
+  return `<div class="list" id="catList" data-box="catlist">${cs.map((c, i) => `
+    <div class="catrow2 drow" data-id="${esc(c.id)}" style="--c:${c.color}">
       <span class="dot"></span>
       <button class="name" data-a="editCat" data-id="${esc(c.id)}">${esc(c.name)}</button>
-      <button class="mv" data-a="moveCat" data-id="${esc(c.id)}" data-dir="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button class="mv" data-a="moveCat" data-id="${esc(c.id)}" data-dir="1" aria-label="아래로" ${i === cs.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="grip" data-drag="row" aria-label="끌어서 순서 바꾸기">${I.grip}</span>
     </div>`).join('')}</div>`;
 }
 function saveCats(list) {
@@ -862,12 +877,11 @@ function readSwatch(fd, prevSlot) {
 }
 function metricList() {
   const ms = getMetrics();
-  return `<div class="list" id="metricList">${ms.length ? ms.map((m, i) => `
-    <div class="catrow2" style="--c:${m.color}">
+  return `<div class="list" id="metricList" data-box="metriclist">${ms.length ? ms.map((m, i) => `
+    <div class="catrow2 drow" data-id="${esc(m.id)}" style="--c:${m.color}">
       <span class="dot"></span>
       <button class="name" data-a="editMetric" data-id="${esc(m.id)}">${esc(m.name)}${m.unit ? ` <small style="color:var(--sub)">(${esc(m.unit)})</small>` : ''}</button>
-      <button class="mv" data-a="moveMetric" data-id="${esc(m.id)}" data-dir="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${mvSvg(true)}</button>
-      <button class="mv" data-a="moveMetric" data-id="${esc(m.id)}" data-dir="1" aria-label="아래로" ${i === ms.length - 1 ? 'disabled' : ''}>${mvSvg(false)}</button>
+      <span class="grip" data-drag="row" aria-label="끌어서 순서 바꾸기">${I.grip}</span>
     </div>`).join('') : '<div class="row"><span class="body" style="color:var(--sub)">아직 기록 항목이 없어요.</span></div>'}</div>`;
 }
 function saveMetrics(list) {
@@ -879,7 +893,7 @@ function saveMetrics(list) {
 function metricManagerSheet() {
   F = { kind: 'metricManager' };
   openSheet(`${sheetHead('기록 항목', '')}
-    <p class="hint">매일 숫자로 남길 항목이에요. 이름을 누르면 수정·삭제할 수 있어요.</p>
+    <p class="hint">매일 숫자로 남길 항목이에요. 이름을 누르면 수정·삭제, ≡ 를 끌면 순서를 바꿀 수 있어요.</p>
     ${metricList()}
     <button class="btn primary" data-a="addMetric">+ 기록 항목 추가</button>`);
 }
@@ -964,7 +978,8 @@ function routineChain(r) {
 }
 
 const A = {
-  tab(el) { S.tab = el.dataset.tab; if (S.tab === 'today') S.date = S.date || todayStr(); render(); window.scrollTo(0, 0); },
+  tab(el) { S.reorder = false; A._tab(el); },
+  _tab(el) { S.tab = el.dataset.tab; if (S.tab === 'today') S.date = S.date || todayStr(); render(); window.scrollTo(0, 0); },
   prevDay() { S.date = addDays(S.date, -1); render(); slideIn(-1); },
   nextDay() { S.date = addDays(S.date, 1); render(); slideIn(1); },
   goToday() { S.date = todayStr(); render(); },
@@ -1094,6 +1109,7 @@ const A = {
   statsPrev() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, -7) : addMonths(ymOf(S.statsRef), -1) + '-01'; render(); },
   statsNext() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, 7) : addMonths(ymOf(S.statsRef), 1) + '-01'; render(); },
   settings() { settingsSheet(); },
+  toggleReorder() { S.reorder = !S.reorder; render(); },
   sortMode(el) { S.settings = { ...S.settings, sortMode: el.dataset.mode }; backend.set('settings', null, ['sortMode'], el.dataset.mode); render(); },
   toggleDoneLast() { const v = S.settings.doneLast === false; S.settings = { ...S.settings, doneLast: v }; backend.set('settings', null, ['doneLast'], v); render(); },
   addCat() { catSheet(null); },
@@ -1261,7 +1277,7 @@ let sw = null;
 document.addEventListener('touchstart', e => {
   sw = null;
   if (e.touches.length !== 1 || S.screen !== 'app' || $('#sheet-root').classList.contains('open')) return;
-  if (e.target.closest('input,textarea,.tabs')) return;
+  if (S.reorder || e.target.closest('input,textarea,.tabs,[data-drag]')) return;
   const p = e.touches[0]; sw = { x: p.clientX, y: p.clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', e => {
@@ -1276,6 +1292,86 @@ document.addEventListener('touchend', e => {
   else return;
   render(); slideIn(dir);
 }, { passive: true });
+
+// ===== 끌어서 순서 바꾸기 (≡ 손잡이) =====
+let drag = null;
+function dragTarget(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const sel = drag.grp ? '.grp' : '.drow';
+  const t = el?.closest(sel);
+  return t && t !== drag.item && t.parentElement === drag.box ? t : null;
+}
+function dragMove() {
+  const t = dragTarget(drag.x, drag.y); if (!t) return;
+  const kids = [...drag.box.children], a = kids.indexOf(drag.item), b = kids.indexOf(t);
+  const r = t.getBoundingClientRect(), mid = r.top + r.height / 2;
+  if (b > a && drag.y > mid - r.height * 0.25) { t.after(drag.item); drag.moved = true; }
+  else if (b < a && drag.y < mid + r.height * 0.25) { t.before(drag.item); drag.moved = true; }
+}
+function dragLoop() {
+  if (!drag) return;
+  const edge = 70, h = innerHeight;
+  const scroller = drag.box.closest('.sheet') ;
+  let dy = 0;
+  if (drag.y < edge) dy = -Math.ceil((edge - drag.y) / 6);
+  else if (drag.y > h - edge - 60) dy = Math.ceil((drag.y - (h - edge - 60)) / 6);
+  if (dy) { if (scroller) scroller.scrollTop += dy; else scrollBy(0, dy); dragMove(); }
+  requestAnimationFrame(dragLoop);
+}
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest('[data-drag]'); if (!g || drag) return;
+  const grp = g.dataset.drag === 'grp';
+  const item = g.closest(grp ? '.grp' : '.drow'); if (!item) return;
+  e.preventDefault();
+  drag = { item, grp, box: item.parentElement, x: e.clientX, y: e.clientY, moved: false, pid: e.pointerId };
+  try { g.setPointerCapture(e.pointerId); } catch { }
+  document.body.classList.add('dragging', grp ? 'drag-grp' : 'drag-row');
+  item.classList.add('lifted');
+  if (navigator.vibrate) navigator.vibrate(8);
+  requestAnimationFrame(dragLoop);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  e.preventDefault(); drag.x = e.clientX; drag.y = e.clientY; dragMove();
+}, { passive: false });
+const dragEnd = e => {
+  if (!drag || (e && e.pointerId !== drag.pid)) return;
+  const d = drag; drag = null;
+  document.body.classList.remove('dragging', 'drag-grp', 'drag-row');
+  d.item.classList.remove('lifted');
+  if (d.moved) commitOrder(d);
+};
+document.addEventListener('pointerup', dragEnd);
+document.addEventListener('pointercancel', dragEnd);
+document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+
+function commitOrder(d) {
+  const kind = d.grp ? 'cats' : d.box.dataset.box;
+  if (kind === 'cats' || kind === 'catlist') {
+    const shown = [...d.box.children].map(x => d.grp ? x.dataset.cat : x.dataset.id).filter(id => id && id !== OTHER_CAT.id);
+    const cats = getCats(), set = new Set(shown), q = [...shown];
+    saveCats(cats.map(c => { if (!set.has(c.id)) return c; const id = q.shift(); return cats.find(x => x.id === id); }));
+    if ($('#catList') && kind === 'cats') $('#catList').outerHTML = catList();
+    return;
+  }
+  if (kind === 'metriclist') {
+    const ms = getMetrics(), ids = [...d.box.children].map(x => x.dataset.id);
+    saveMetrics(ids.map(id => ms.find(m => m.id === id)).filter(Boolean));
+    return;
+  }
+  // 항목: 이 목록 순서대로 0,1,2… 번호를 다시 매김 (바뀐 것만 저장)
+  [...d.box.querySelectorAll('.drow')].forEach((el, i) => {
+    const id = el.dataset.id;
+    if (el.dataset.kind === 'routine') {
+      const r = S.routines[id];
+      if (r && r.order !== i) { S.routines[id] = { ...r, order: i }; backend.set('routines', null, [id, 'order'], i); }
+    } else {
+      const t = findTodo(id);
+      if (t && t.order !== i) { t.order = i; M.patch('todos', t, 'order', i); }
+    }
+  });
+  render();
+}
 
 // 현재 시각 갱신 (하루 탭, 오늘일 때)
 setInterval(() => {

@@ -243,6 +243,20 @@ h1{font-family:var(--font-head);font-size:26px;margin:0;letter-spacing:-.5px}
 .rv-list li span{color:var(--sub);font-size:12px;flex:none;width:96px}
 .rv-list li b{flex:1;min-width:0;overflow-wrap:anywhere}
 .rv-list li em{font-style:normal;color:var(--sub);font-size:12px;flex:none}
+.grip{flex:none;width:36px;height:36px;margin:-6px -6px -6px 0;display:grid;place-items:center;color:var(--sub);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.grip svg{width:20px;height:20px;pointer-events:none}
+.sec .grip{margin:-8px -4px -8px 4px}
+body.dragging{-webkit-user-select:none;user-select:none;cursor:grabbing}
+body.dragging .grip{cursor:grabbing}
+.drow.lifted,.grp.lifted{position:relative;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.28);background-color:var(--card);border-radius:var(--radius-sm);opacity:.96;transform:scale(1.015)}
+.grp.lifted{padding:0 6px 6px;outline:2px solid var(--accent)}
+body.drag-grp .grp .list{display:none}
+body.drag-grp .grp .sec{margin:8px 4px;padding:12px 6px;border-radius:var(--radius-sm);background:var(--card);border:var(--bw) solid var(--line)}
+.viewbar .vb-r{display:flex;align-items:center;gap:6px}
+.pill.icon{padding:0;width:34px;height:34px;display:grid;place-items:center}
+.pill.icon svg{width:17px;height:17px}
+.viewbar.ro{background:var(--track);border-radius:var(--radius-sm);padding:6px 6px 6px 12px;margin-bottom:0}
+.viewbar.ro span{font-size:13px;color:var(--sub)}
 .chip-edit{padding:8px 12px;border-radius:999px;font-size:14px;color:var(--sub);border:var(--bw) dashed var(--line2)}
 .swatches{display:flex;flex-wrap:wrap;gap:10px}
 .sw{position:relative}
