@@ -327,7 +327,7 @@ function render() {
   let body = '';
   if (!S.ready) body = '<div class="empty" style="margin-top:20vh">불러오는 중…</div>';
   else if (S.tab === 'today') body = viewToday();
-  else if (S.tab === 'calendar') body = viewCalendar();
+  else if (S.tab === 'calendar') { S.tab = 'stats'; body = viewStats(); }
   else if (S.tab === 'routines') body = viewRoutines();
   else body = viewStats();
   const prevPos = {};
@@ -337,7 +337,7 @@ function render() {
     <div class="app">${body}</div>
     ${S.tab === 'today' && S.ready ? `<button class="fab" data-a="addItem" aria-label="추가">${I.plus}</button>` : ''}
     <nav class="tabs"><div class="inner">
-      ${tab('today', '하루', I.tToday)}${tab('calendar', '달력', I.tCal)}${tab('routines', '루틴', I.tRoutine)}${tab('stats', '통계', I.tStats)}
+      ${tab('today', '하루', I.tToday)}${tab('routines', '루틴', I.tRoutine)}${tab('stats', '통계', I.tStats)}
     </div></nav>`;
   // 체크로 순서가 바뀐 항목이 스르륵 이동하도록
   if (Object.keys(prevPos).length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -505,6 +505,16 @@ function viewToday() {
     html += `<button class="linkbtn" data-a="clearDay">이 날 루틴 체크·메모 기록 지우기</button>`;
   }
   return html;
+}
+
+function monthEventList(ym) {
+  const evs = Object.values(month(ym).events || {}).filter(e => ymOf(e.date) === ym)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.start || '').localeCompare(b.start || ''));
+  if (!evs.length) return '';
+  return `<div class="sec">이번 달 일정<span class="count">${evs.length}개</span></div><div class="list">` + evs.map(e => `
+      <button class="row" data-a="openEvent" data-id="${e.id}" data-date="${e.date}" style="--c:${catOf(e.cat).color}">
+        <span class="time">${parse(e.date).getDate()}일 (${WD[parse(e.date).getDay()]})${e.start ? ' ' + esc(e.start) : ''}</span>
+        <span class="body"><span class="title">${esc(e.title)}</span></span><span class="dot"></span></button>`).join('') + `</div>`;
 }
 
 // 한 달 달력 칸 (달력 탭과 통계 월간에서 같이 씀)
@@ -733,7 +743,7 @@ function viewStats() {
       <div class="tile"><div class="v">${perfect}<small style="font-size:14px;color:var(--sub)">/${recDays}일</small></div><div class="k">100% 달성한 날</div></div>
       <div class="tile"><div class="v">${streak()}일</div><div class="k">연속 100% (현재)</div></div>
     </div>
-    ${S.statsMode === 'month' ? `<div class="sec">달력</div>${calGrid(ymOf(start))}` : ''}
+    ${S.statsMode === 'month' ? `<div class="sec">달력</div>${calGrid(ymOf(start))}${monthEventList(ymOf(start))}` : ''}
     <div class="sec">날짜별 달성률</div>
     <div class="chart"><div class="cols">${cols}</div><div class="labels">${labels}</div></div>
     <div class="sec">카테고리별</div>
