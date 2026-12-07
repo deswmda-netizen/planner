@@ -1,11 +1,46 @@
 // ===== 기본 설정 =====
 const CATS = [
-  { id: 'exercise', name: '운동', color: '#e5484d' },
-  { id: 'work', name: '작업', color: '#3b82f6' },
-  { id: 'diet', name: '식단', color: '#16a34a' },
-  { id: 'growth', name: '자기계발', color: '#8b5cf6' },
-  { id: 'meet', name: '약속', color: '#f08c00' },
+  { id: 'exercise', name: '운동' },
+  { id: 'work', name: '작업' },
+  { id: 'diet', name: '식단' },
+  { id: 'growth', name: '자기계발' },
+  { id: 'meet', name: '약속' },
+].map(c => ({ ...c, color: `var(--cat-${c.id})` }));
+
+// ===== 테마 =====
+const THEMES = [
+  { id: 'default', name: '기본', desc: '깔끔한 화이트/블랙 · 아이폰 다크 모드 따라감', fonts: '' },
+  { id: 'retro', name: '레트로', desc: '70년대 인쇄물 · 크림 종이와 선셋 스트라이프',
+    fonts: 'family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Hahmlet:wght@600;700&family=IBM+Plex+Sans+KR:wght@400;600' },
+  { id: 'space', name: '우주', desc: '딥 스페이스 · 성운, 별빛, 네온 글로우',
+    fonts: 'family=Orbitron:wght@600;800&family=Orbit' },
+  { id: 'aero', name: '프루티거 에어로', desc: '2000년대 유광 · 하늘, 물방울, 아쿠아',
+    fonts: 'family=Nunito:wght@600;800;900&family=Gothic+A1:wght@400;600;800' },
+  { id: 'pop', name: '팝아트 만화', desc: '하프톤 도트 · 굵은 먹선과 코믹 타이포',
+    fonts: 'family=Bangers&family=Bagel+Fat+One&family=Do+Hyeon' },
+  { id: 'pastel', name: '파스텔', desc: '몽글한 그라데이션 · 둥근 카드와 소프트 톤',
+    fonts: 'family=Quicksand:wght@600;700&family=Gowun+Dodum&family=Jua' },
 ];
+function applyTheme(id) {
+  const t = THEMES.find(x => x.id === id) || THEMES[0];
+  document.documentElement.dataset.theme = t.id;
+  try { localStorage.setItem('planner-theme', t.id); } catch { }
+  const link = document.getElementById('theme-font');
+  const href = t.fonts ? `https://fonts.googleapis.com/css2?${t.fonts}&display=swap` : 'data:text/css,';
+  if (link && link.getAttribute('href') !== href) link.setAttribute('href', href);
+  requestAnimationFrame(() => {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    const tc = document.getElementById('tc'); if (tc && bg) tc.setAttribute('content', bg);
+  });
+}
+function loadAllThemeFonts() {
+  if (document.getElementById('all-theme-fonts')) return;
+  const l = document.createElement('link');
+  l.rel = 'stylesheet'; l.id = 'all-theme-fonts';
+  l.href = `https://fonts.googleapis.com/css2?${THEMES.filter(t => t.fonts).map(t => t.fonts).join('&')}&display=swap`;
+  document.head.appendChild(l);
+}
+try { applyTheme(localStorage.getItem('planner-theme') || 'default'); } catch { applyTheme('default'); }
 const ROUTINE_CATS = CATS.filter(c => c.id !== 'meet');
 const catOf = id => CATS.find(c => c.id === id) || CATS[1];
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
@@ -54,6 +89,7 @@ const S = {
   statsRef: todayStr(),
   routines: {},
   months: {},
+  settings: {},
   watching: new Set(),
   ready: false,
   user: null,
@@ -85,18 +121,20 @@ function localBackend() {
   const KEY = 'planner-data-v1';
   let data = {};
   try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { data = {}; }
-  data.routines ||= {}; data.months ||= {};
-  const subs = { routines: [], months: {} };
+  data.routines ||= {}; data.months ||= {}; data.settings ||= {};
+  const subs = { routines: [], months: {}, settings: [] };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { } };
   const clone = o => JSON.parse(JSON.stringify(o || {}));
   return {
     watchRoutines(cb) { subs.routines.push(cb); queueMicrotask(() => cb(clone(data.routines))); },
     watchMonth(ym, cb) { (subs.months[ym] ||= []).push(cb); queueMicrotask(() => cb(clone(data.months[ym]))); },
+    watchSettings(cb) { subs.settings.push(cb); queueMicrotask(() => cb(clone(data.settings))); },
     set(kind, ym, path, value) {
-      const root = kind === 'routines' ? data.routines : (data.months[ym] ||= {});
+      const root = kind === 'routines' ? data.routines : kind === 'settings' ? data.settings : (data.months[ym] ||= {});
       setPath(root, path, value);
       save();
       if (kind === 'routines') subs.routines.forEach(cb => cb(clone(data.routines)));
+      else if (kind === 'settings') subs.settings.forEach(cb => cb(clone(data.settings)));
       else (subs.months[ym] || []).forEach(cb => cb(clone(data.months[ym])));
     },
   };
@@ -135,8 +173,13 @@ async function cloudBackend(cfg) {
     watchMonth(ym, cb) {
       onSnapshot(doc(db, 'users', uid, 'months', ym), s => cb(s.data() || {}), onErr);
     },
+    watchSettings(cb) {
+      onSnapshot(doc(db, 'users', uid, 'data', 'settings'), s => cb(s.data() || {}), onErr);
+    },
     set(kind, ym, path, value) {
-      const ref = kind === 'routines' ? doc(db, 'users', uid, 'data', 'routines') : doc(db, 'users', uid, 'months', ym);
+      const ref = kind === 'routines' ? doc(db, 'users', uid, 'data', 'routines')
+        : kind === 'settings' ? doc(db, 'users', uid, 'data', 'settings')
+        : doc(db, 'users', uid, 'months', ym);
       const full = kind === 'routines' ? ['items', ...path] : path;
       const obj = {};
       let o = obj;
@@ -281,7 +324,10 @@ function viewToday() {
           <input type="date" value="${d}" data-change="pickDate" aria-label="날짜 선택"></label>
         <button class="iconbtn" data-a="nextDay" aria-label="다음 날">${I.right}</button>
       </div>
-      ${d !== t ? '<button class="pill" data-a="goToday">오늘</button>' : ''}
+      <div class="right">
+        ${d !== t ? '<button class="pill" data-a="goToday">오늘</button>' : ''}
+        <button class="iconbtn" data-a="settings" aria-label="설정">${I.gear}</button>
+      </div>
     </div>
     <div class="prog ${info.total && pct === 100 ? 'full' : ''}">
       <div class="row1"><span class="pct">${info.total ? pct + '%' : '–'}</span><span class="cnt">${info.done} / ${info.total} 완료</span></div>
@@ -361,7 +407,7 @@ function viewCalendar() {
     </div>
     <div class="wk">${WD.map(w => `<div>${w}</div>`).join('')}</div>
     <div class="cal">${cells}</div>
-    <div class="legend">0% <i style="--a:.07"></i><i style="--a:.28"></i><i style="--a:.5"></i><i style="--a:1"></i> 100%</div>
+    <div class="legend">0% <i style="--a:.07"></i><i style="--a:.28"></i><i style="--a:.5"></i><i class="f"></i> 100%</div>
     <div class="tiles" style="margin-top:16px">
       <div class="tile"><div class="v">${rate ?? '–'}${rate != null ? '%' : ''}</div><div class="k">이번 달 달성률</div></div>
       <div class="tile"><div class="v">${perfect}일</div><div class="k">100% 달성</div></div>
@@ -552,14 +598,30 @@ function routineSheet(r) {
   if (isNew) $('#f [name=title]').focus();
 }
 
+function themeGrid() {
+  const cur = document.documentElement.dataset.theme;
+  return `<div class="themes" id="themeGrid">${THEMES.map(t => `
+    <button class="theme ${t.id === cur ? 'on' : ''}" data-a="setTheme" data-id="${t.id}">
+      <span class="tprev" data-theme="${t.id}">
+        <span class="tcard"><span class="tpct">72%</span><span class="tbar"><i></i></span></span>
+        <span class="tdots">${CATS.map(c => `<b style="background-color:${c.color}"></b>`).join('')}</span>
+      </span>
+      <span class="tname">${t.name}</span><span class="tdesc">${t.desc}</span>
+    </button>`).join('')}</div>`;
+}
+
 function settingsSheet() {
   const local = S.mode === 'local';
+  loadAllThemeFonts();
   openSheet(`${sheetHead('설정', '')}
+    <div class="sec">테마</div>
+    ${themeGrid()}
+    <p class="hint">${local ? '이 기기에 저장돼요.' : '선택한 테마는 계정에 저장돼서 폰·PC 모두 같이 바뀌어요.'}</p>
     <div class="sec">계정</div>
     <div class="list"><div class="row"><span class="body">${local ? '로컬 모드 — 이 기기에만 저장돼요 (동기화 꺼짐)' : esc(S.user?.email || '')}</span></div></div>
     ${local ? '' : '<button class="btn" data-a="logout">로그아웃</button>'}
     <div class="sec">홈 화면에 추가하기</div>
-    <p class="hint">아이폰 Safari에서 이 페이지를 열고 → 아래쪽 공유 버튼 → "홈 화면에 추가". 그러면 앱처럼 아이콘으로 열려요.</p>`, true);
+    <p class="hint">아이폰 Safari에서 이 페이지를 열고 → 아래쪽 공유 버튼 → "홈 화면에 추가". 그러면 앱처럼 아이콘으로 열려요.</p>`);
 }
 
 // ===== 이벤트 처리 =====
@@ -711,6 +773,11 @@ const A = {
   statsPrev() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, -7) : addMonths(ymOf(S.statsRef), -1) + '-01'; render(); },
   statsNext() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, 7) : addMonths(ymOf(S.statsRef), 1) + '-01'; render(); },
   settings() { settingsSheet(); },
+  setTheme(el) {
+    applyTheme(el.dataset.id);
+    if (backend) backend.set('settings', null, ['theme'], el.dataset.id);
+    $('#themeGrid').outerHTML = themeGrid();
+  },
   closeSheet() { closeSheet(); },
   async logout() {
     if (!confirm('로그아웃할까요?')) return;
@@ -789,6 +856,11 @@ function toast(msg) {
 function startApp() {
   S.screen = 'app';
   backend.watchRoutines(r => { S.routines = r || {}; S.ready = true; scheduleRender(); });
+  backend.watchSettings(st => {
+    S.settings = st || {};
+    if (S.settings.theme) applyTheme(S.settings.theme);
+    if ($('#themeGrid')) $('#themeGrid').outerHTML = themeGrid();
+  });
   render();
 }
 
