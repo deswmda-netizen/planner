@@ -494,7 +494,7 @@ function viewRoutines() {
   const row = r => `<button class="row ${r.until && r.until < t ? 'muted' : ''}" data-a="editRoutine" data-id="${r.id}">
       <span class="body"><span class="title">${esc(r.title)}</span>
       <span class="memo">${schedText(r)}${r.time ? ` · ${esc(r.time)}` : ''}${r.from > t ? ` · ${fmtMD(r.from)}부터` : ''}${r.until ? ` · ${fmtMD(r.until)}까지` : ''}</span></span></button>`;
-  let html = `<div class="top"><h1>루틴</h1><button class="textbtn" data-a="addRoutine">+ 추가</button></div>`;
+  let html = `<div class="top"><h1>루틴</h1><div class="right"><button class="pill" data-a="manageCats">카테고리 편집</button><button class="textbtn" data-a="addRoutine">+ 추가</button></div></div>`;
   if (!active.length) html += `<div class="empty">아직 루틴이 없어요.<br>매일 반복할 일을 루틴으로 만들면 날마다 체크리스트에 자동으로 떠요.</div>`;
   for (const { c, items } of groupByCat(active, r => r.cat)) {
     const list = items.sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -601,7 +601,7 @@ function closeSheet() {
   document.body.style.overflow = '';
 }
 const sheetHead = (title, saveAction) => `<div class="sheet-head"><button data-a="closeSheet">취소</button><b>${title}</b>${saveAction ? `<button class="textbtn" data-a="${saveAction}">저장</button>` : '<span></span>'}</div>`;
-const catChips = (cats, sel) => `<div class="chips">${cats.map(c => `<label class="chip" style="--c:${c.color}"><input type="radio" name="cat" value="${c.id}" ${c.id === sel ? 'checked' : ''}><span><i class="dot"></i>${c.name}</span></label>`).join('')}</div>`;
+const catChips = (cats, sel) => `<div class="chips">${cats.map(c => `<label class="chip" style="--c:${c.color}"><input type="radio" name="cat" value="${c.id}" ${c.id === sel ? 'checked' : ''}><span><i class="dot"></i>${esc(c.name)}</span></label>`).join('')}<button class="chip-edit" data-a="manageCats">✎ 카테고리 편집</button></div>`;
 const segRadio = (name, opts, sel) => `<div class="seg">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${v === sel ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
 
 function itemSheet(kind, obj) {
@@ -711,9 +711,17 @@ function catSheet(c) {
         </div>
         <p class="hint">마지막 무지개 칸은 원하는 색을 직접 고르는 칸이에요. 직접 고른 색은 테마를 바꿔도 그대로예요.</p></div>
       ${isNew ? '' : '<button class="btn danger" data-a="deleteCat">카테고리 삭제</button><p class="hint">삭제해도 이미 만든 루틴·할 일·기록은 지워지지 않고 "기타"로 표시돼요. 나중에 각 항목에서 다른 카테고리로 바꿀 수 있어요.</p>'}
-      <button class="btn" data-a="settings">설정으로 돌아가기</button>
+      <button class="btn" data-a="manageCats">카테고리 목록으로</button>
     </form>`);
   if (isNew) $('#f [name=name]').focus();
+}
+
+function catManagerSheet() {
+  F = { kind: 'catManager' };
+  openSheet(`${sheetHead('카테고리 편집', '')}
+    <p class="hint">이름을 누르면 이름·색을 바꾸거나 삭제할 수 있어요. 화살표로 순서를 바꿔요.</p>
+    ${catList()}
+    <button class="btn primary" data-a="addCat">+ 카테고리 추가</button>`);
 }
 
 function settingsSheet() {
@@ -889,6 +897,7 @@ const A = {
   sortMode(el) { S.settings = { ...S.settings, sortMode: el.dataset.mode }; backend.set('settings', null, ['sortMode'], el.dataset.mode); render(); },
   toggleDoneLast() { const v = S.settings.doneLast === false; S.settings = { ...S.settings, doneLast: v }; backend.set('settings', null, ['doneLast'], v); render(); },
   addCat() { catSheet(null); },
+  manageCats() { catManagerSheet(); },
   editCat(el) { const c = getCats().find(x => x.id === el.dataset.id); if (c) catSheet(c); },
   moveCat(el) {
     const cs = getCats(), i = cs.findIndex(x => x.id === el.dataset.id), j = i + Number(el.dataset.dir);
@@ -908,14 +917,14 @@ const A = {
     if (cs.some(x => x.name === name && x.id !== F.obj?.id)) return toast('같은 이름이 이미 있어요');
     if (F.obj) saveCats(cs.map(x => x.id === F.obj.id ? { ...x, name, slot, custom } : x));
     else saveCats([...cs, { id: 'c' + newId(), name, slot, custom }]);
-    settingsSheet();
+    catManagerSheet();
   },
   deleteCat() {
     const cs = getCats();
     if (cs.length <= 1) return toast('카테고리는 하나 이상 있어야 해요');
     if (!confirm(`"${F.obj.name}" 카테고리를 삭제할까요?`)) return;
     saveCats(cs.filter(x => x.id !== F.obj.id));
-    settingsSheet();
+    catManagerSheet();
   },
   setTheme(el) {
     applyTheme(el.dataset.id);
