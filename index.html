@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" id="theme-font" href="data:text/css,">
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('planner-theme')||'default'}catch(e){}</script>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('planner-theme')||'default';var z=parseFloat(localStorage.getItem('planner-zoom'));if(z&&z!==1)document.documentElement.style.zoom=z}catch(e){}</script>
 <title>일정</title>
 <style>
 /* ===== 테마 토큰: 모든 [data-theme] 요소가 자기 값 세트를 가짐 (미리보기에도 쓰임) ===== */
@@ -286,6 +286,7 @@ h1{font-family:var(--font-head);font-size:26px;margin:0;letter-spacing:-.5px}
 .seg{display:flex;background:var(--track);border-radius:calc(var(--radius-sm) + 2px);padding:3px;gap:3px}
 .seg label,.seg button{flex:1;text-align:center;position:relative}
 .seg input{position:absolute;opacity:0;pointer-events:none}
+#zoomSeg button{font-size:13px;white-space:nowrap;padding:7px 2px}
 .seg span,.seg button{display:block;padding:7px 0;border-radius:var(--radius-sm);font-size:14px;color:var(--sub)}
 .seg input:checked+span,.seg button.on{background:var(--input-bg);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .periodnav{display:flex;align-items:center;justify-content:space-between;margin:14px 0}

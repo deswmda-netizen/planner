@@ -56,6 +56,14 @@ function loadAllThemeFonts() {
   document.head.appendChild(l);
 }
 try { applyTheme(localStorage.getItem('planner-theme') || 'default'); } catch { applyTheme('default'); }
+// 글씨 크기 (기기별 — 폰과 PC를 따로 맞출 수 있게)
+const ZOOMS = [[0.88, '작게'], [1, '보통'], [1.12, '크게'], [1.25, '더 크게'], [1.4, '아주 크게']];
+const getZoom = () => { try { return parseFloat(localStorage.getItem('planner-zoom')) || 1; } catch { return 1; } };
+function applyZoom(z) {
+  document.documentElement.style.zoom = z === 1 ? '' : String(z);
+  try { localStorage.setItem('planner-zoom', String(z)); } catch { }
+}
+const zoomSeg = () => `<div class="seg" id="zoomSeg">${ZOOMS.map(([z, n]) => `<button class="${Math.abs(getZoom() - z) < 0.001 ? 'on' : ''}" data-a="setZoom" data-z="${z}">${n}</button>`).join('')}</div>`;
 const catOf = id => getCats().find(c => c.id === id) || OTHER_CAT;
 // 카테고리 순서대로 묶고, 삭제된 카테고리 항목은 '기타'로
 function groupByCat(items, getCat) {
@@ -920,6 +928,9 @@ function settingsSheet() {
     <div class="sec">테마</div>
     ${themeGrid()}
     <p class="hint">${local ? '이 기기에 저장돼요.' : '선택한 테마는 계정에 저장돼서 폰·PC 모두 같이 바뀌어요.'}</p>
+    <div class="sec">글씨 크기</div>
+    ${zoomSeg()}
+    <p class="hint">이 기기에만 적용돼요. 폰과 PC를 따로 맞출 수 있어요.</p>
     <div class="sec">카테고리</div>
     ${catList()}
     <button class="btn" data-a="addCat">+ 카테고리 추가</button>
@@ -1166,6 +1177,7 @@ const A = {
     saveCats(cs.filter(x => x.id !== F.obj.id));
     catManagerSheet();
   },
+  setZoom(el) { applyZoom(Number(el.dataset.z)); $('#zoomSeg').outerHTML = zoomSeg(); },
   setTheme(el) {
     applyTheme(el.dataset.id);
     if (backend) backend.set('settings', null, ['theme'], el.dataset.id);
