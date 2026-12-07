@@ -484,6 +484,20 @@ form[data-rtype="monthly"] .only-monthly{display:block}
 <script type="module">
   // 항상 최신 버전을 받도록 (브라우저 캐시 회피)
   const v = Date.now();
+  if (location.search.includes('r=')) history.replaceState(null, '', location.pathname);
+  // 새 버전이 올라오면 앱으로 돌아올 때 자동 새로고침 (홈 화면 앱은 스스로 새로고침하지 않아서)
+  const getVer = () => fetch('./version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => t.trim()).catch(() => '');
+  let ver = '';
+  getVer().then(x => { ver = x; });
+  const check = async () => {
+    if (document.visibilityState !== 'visible') return;
+    const n = await getVer();
+    if (!n || !ver || n === ver) return;
+    if (document.getElementById('sheet-root').classList.contains('open')) return; // 입력 중이면 다음에
+    location.replace(location.pathname + '?r=' + Date.now());
+  };
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 5 * 60 * 1000);
   await import('./config.js?v=' + v);
   await import('./app.js?v=' + v);
 </script>
