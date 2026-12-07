@@ -195,8 +195,8 @@ h1{font-family:var(--font-head);font-size:26px;margin:0;letter-spacing:-.5px}
 .ctag .dot{width:7px;height:7px}
 .row{display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:54px;border-top:1px solid var(--sep);width:100%}
 .row:first-child{border-top:0}
-.check{width:28px;height:28px;border-radius:50%;border:2px solid var(--line2);flex:none;display:grid;place-items:center;color:transparent}
-.check svg{width:18px;height:18px}
+.check{width:25px;height:25px;border-radius:50%;border:2px solid var(--line2);flex:none;display:grid;place-items:center;color:transparent}
+.check svg{width:16px;height:16px}
 .done .check{background-color:var(--c,var(--accent));background-image:var(--check-img);border-color:var(--c,var(--accent));color:var(--on-c)}
 .body{flex:1;min-width:0;display:flex;flex-direction:column;text-align:left;padding:2px 0}
 .title{overflow-wrap:anywhere}
@@ -257,6 +257,10 @@ body.drag-grp .grp .sec{margin:8px 4px;padding:12px 6px;border-radius:var(--radi
 .pill.icon svg{width:17px;height:17px}
 .viewbar.ro{background:var(--track);border-radius:var(--radius-sm);padding:6px 6px 6px 12px;margin-bottom:0}
 .viewbar.ro span{font-size:13px;color:var(--sub)}
+.robar{background:var(--track);border-radius:var(--radius-sm);padding:10px 10px 10px 12px;margin:16px 0 -8px;display:flex;flex-direction:column;gap:8px}
+.robar-top,.robar-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.robar span{font-size:13px;color:var(--sub)}
+.robar-reset{align-self:flex-start;font-size:13px;color:var(--danger);padding:2px 0}
 .chip-edit{padding:8px 12px;border-radius:999px;font-size:14px;color:var(--sub);border:var(--bw) dashed var(--line2)}
 .swatches{display:flex;flex-wrap:wrap;gap:10px}
 .sw{position:relative}

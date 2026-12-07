@@ -435,7 +435,14 @@ function viewToday() {
     const ro = !!S.reorder;
     const mode = ro || S.settings.sortMode !== 'time' ? 'cat' : 'time';
     const doneLast = !ro && S.settings.doneLast !== false;
-    if (ro) html += `<div class="viewbar ro"><span>≡ 를 끌어서 항목·카테고리 순서를 바꿔요</span><button class="pill toggle on" data-a="toggleReorder">완료</button></div>`;
+    const dd = dayData(d), scope = S.settings.orderScope === 'day' ? 'day' : 'all';
+    const hasDayOrder = !!(dd.catOrder || (dd.itemOrder && Object.keys(dd.itemOrder).length));
+    if (ro) html += `<div class="robar">
+      <div class="robar-top"><span>≡ 를 끌어서 항목·카테고리 순서를 바꿔요</span><button class="pill toggle on" data-a="toggleReorder">완료</button></div>
+      <div class="robar-row"><span>바꾼 순서 적용</span>
+        <div class="seg mini"><button class="${scope === 'all' ? 'on' : ''}" data-a="orderScope" data-scope="all">모든 날</button><button class="${scope === 'day' ? 'on' : ''}" data-a="orderScope" data-scope="day">이 날만</button></div></div>
+      ${hasDayOrder ? '<button class="robar-reset" data-a="resetDayOrder">이 날만 따로 정한 순서 지우기</button>' : ''}
+    </div>`;
     else html += `<div class="viewbar">
       <div class="seg mini">
         <button class="${mode === 'cat' ? 'on' : ''}" data-a="sortMode" data-mode="cat">카테고리별</button>
@@ -449,10 +456,20 @@ function viewToday() {
     const fin = doneLast ? info.tasks.filter(x => x.done) : [];
     if (mode === 'cat') {
       html += `<div class="grps" data-box="cats">`;
-      for (const { c, items } of groupByCat(pend, x => x.cat)) {
+      // 이 날만 따로 정한 순서가 있으면 그걸 먼저 따름
+      const co = Array.isArray(dd.catOrder) ? dd.catOrder : null, io = dd.itemOrder || {};
+      const groups = groupByCat(pend, x => x.cat).map((g, i) => ({ ...g, i }));
+      if (co) groups.sort((a, b) => ((co.indexOf(a.c.id) + 1) || 1e3 + a.i) - ((co.indexOf(b.c.id) + 1) || 1e3 + b.i));
+      const rk = x => io[`${x.kind}_${x.id}`];
+      for (const { c, items } of groups) {
         const all = info.tasks.filter(x => (catOf(x.cat).id === c.id));
         const dn = all.filter(x => x.done).length;
-        items.sort((a, b) => a.sort - b.sort);
+        items.sort((a, b) => {
+          const ra = rk(a), rb = rk(b);
+          if (ra != null && rb != null) return ra - rb;
+          if (ra != null || rb != null) return ra != null ? -1 : 1;
+          return a.sort - b.sort;
+        });
         html += catGroup(c, `${dn}/${all.length}`, `<div class="list" data-box="items">${items.map(x => taskRow(x, 'cat')).join('')}</div>`);
       }
       html += `</div>`;
@@ -1147,6 +1164,11 @@ const A = {
   statsPrev() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, -7) : addMonths(ymOf(S.statsRef), -1) + '-01'; render(); },
   statsNext() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, 7) : addMonths(ymOf(S.statsRef), 1) + '-01'; render(); },
   settings() { settingsSheet(); },
+  orderScope(el) { const v = el.dataset.scope; S.settings = { ...S.settings, orderScope: v }; backend.set('settings', null, ['orderScope'], v); render(); },
+  resetDayOrder() {
+    if (!confirm('이 날만 따로 정한 순서를 지우고 기본 순서로 돌릴까요?')) return;
+    M.setDay(S.date, ['catOrder'], DEL); M.setDay(S.date, ['itemOrder'], DEL); render();
+  },
   toggleReorder() { S.reorder = !S.reorder; render(); },
   sortMode(el) { S.settings = { ...S.settings, sortMode: el.dataset.mode }; backend.set('settings', null, ['sortMode'], el.dataset.mode); render(); },
   toggleDoneLast() { const v = S.settings.doneLast === false; S.settings = { ...S.settings, doneLast: v }; backend.set('settings', null, ['doneLast'], v); render(); },
@@ -1385,6 +1407,25 @@ document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, {
 
 function commitOrder(d) {
   const kind = d.grp ? 'cats' : d.box.dataset.box;
+  const onDay = S.tab === 'today' && kind !== 'catlist' && kind !== 'metriclist';
+  const dayOnly = onDay && S.settings.orderScope === 'day';
+  const dd = onDay ? dayData(S.date) : {};
+  if (kind === 'cats' && dayOnly) {
+    M.setDay(S.date, ['catOrder'], [...d.box.children].map(x => x.dataset.cat).filter(Boolean));
+    render(); return;
+  }
+  if (kind === 'items' && dayOnly) {
+    [...d.box.querySelectorAll('.drow')].forEach((el, i) => {
+      const k = `${el.dataset.kind}_${el.dataset.id}`;
+      if (dd.itemOrder?.[k] !== i) M.setDay(S.date, ['itemOrder', k], i);
+    });
+    render(); return;
+  }
+  // '모든 날'로 바꾸면 이 날의 따로 정한 순서는 지워서 바로 보이게
+  if (onDay && kind === 'cats' && dd.catOrder) M.setDay(S.date, ['catOrder'], DEL);
+  if (onDay && kind === 'items' && dd.itemOrder) [...d.box.querySelectorAll('.drow')].forEach(el => {
+    const k = `${el.dataset.kind}_${el.dataset.id}`; if (k in dd.itemOrder) M.setDay(S.date, ['itemOrder', k], DEL);
+  });
   if (kind === 'cats' || kind === 'catlist') {
     const shown = [...d.box.children].map(x => d.grp ? x.dataset.cat : x.dataset.id).filter(id => id && id !== OTHER_CAT.id);
     const cats = getCats(), set = new Set(shown), q = [...shown];
