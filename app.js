@@ -14,6 +14,11 @@ function getCats() {
   const list = S.settings?.categories;
   return (Array.isArray(list) && list.length ? list : DEFAULT_CATS).map(withColor);
 }
+const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fmtNum = v => String(Math.round(v * 100) / 100);
+// 기록(몸무게 등) 항목 — 설정(계정)에 저장
+const getMetrics = () => (Array.isArray(S.settings?.metrics) ? S.settings.metrics : []).map(withColor);
+const METRIC_PRESETS = [['몸무게', 'kg'], ['체지방', '%'], ['수면', '시간'], ['걸음 수', '보'], ['물', '잔']];
 const OTHER_CAT = { id: '__other', name: '기타', color: 'var(--sub)' };
 const prefCat = pref => { const cs = getCats(); return (cs.find(c => c.id === pref) || cs[0]).id; };
 
@@ -129,6 +134,20 @@ function ensureMonth(ym) {
 }
 function month(ym) { ensureMonth(ym); return S.months[ym] || {}; }
 function dayData(date) { return month(ymOf(date)).days?.[ddOf(date)] || {}; }
+function recValue(date, id) { const v = dayData(date).rec?.[id]; return typeof v === 'number' ? v : null; }
+function recSeries(id, from, to) {
+  const out = [];
+  for (const [ym, m] of Object.entries(S.months)) for (const [dd, day] of Object.entries(m.days || {})) {
+    const v = day?.rec?.[id], date = `${ym}-${dd}`;
+    if (typeof v === 'number' && (!from || date >= from) && (!to || date <= to)) out.push([date, v]);
+  }
+  return out.sort((a, b) => a[0].localeCompare(b[0]));
+}
+function prevValue(id, date) {
+  ensureMonth(addMonths(ymOf(date), -1));
+  const s = recSeries(id, null, addDays(date, -1));
+  return s.length ? s[s.length - 1] : null;
+}
 
 // ===== 저장소: 로컬(설정 전 미리보기용) =====
 function setPath(root, path, value) {
@@ -337,8 +356,9 @@ function viewLogin() {
 function taskRow(x, mode) {
   const c = catOf(x.cat);
   const key = `${S.date}:${x.kind}:${x.id}`;
-  const lead = mode === 'time' ? `<span class="time tl">${x.time ? esc(x.time) : '—'}</span>` : '';
-  const tm = mode !== 'time' && x.time ? `<span class="tm">${esc(x.time)}</span>` : '';
+  const lead = mode === 'time' ? `<span class="time tl ${x.time && !x.done && S.date === todayStr() && x.time < nowHM() ? 'late' : ''}">${x.time ? esc(x.time) : '—'}</span>` : '';
+  const late = x.time && !x.done && S.date === todayStr() && x.time < nowHM();
+  const tm = mode !== 'time' && x.time ? `<span class="tm ${late ? 'late' : ''}">${esc(x.time)}</span>` : '';
   const catTag = mode === 'time' ? `<span class="ctag"><i class="dot"></i>${esc(c.name)}</span>` : '';
   return `<div class="row ${x.done ? 'done' : ''}" data-key="${key}" style="--c:${c.color}">
     <button class="check" data-a="toggle" data-kind="${x.kind}" data-id="${x.id}" aria-label="완료 표시">${I.check}</button>
@@ -354,7 +374,9 @@ function taskRow(x, mode) {
 function viewToday() {
   const d = S.date, t = todayStr();
   const info = dayItems(d);
-  const rel = d === t ? '오늘' : d === addDays(t, -1) ? '어제' : d === addDays(t, 1) ? '내일' : `${parse(d).getFullYear()}년`;
+  const rel = d === t ? `오늘 · <span class="nowclock">${nowHM()}</span>` : d === addDays(t, -1) ? '어제' : d === addDays(t, 1) ? '내일' : `${parse(d).getFullYear()}년`;
+  const isToday = d === t;
+  const nowLine = () => `<div class="nowline"><span>지금 ${nowHM()}</span></div>`;
   const pct = info.pct ?? 0;
   let html = `
     <div class="top">
@@ -375,12 +397,17 @@ function viewToday() {
     </div>`;
 
   if (info.events.length) {
-    html += `<div class="sec">일정</div><div class="list">` + info.events.map(e => `
-      <button class="row" data-a="openEvent" data-id="${e.id}" style="--c:${catOf(e.cat).color}">
+    const evRows = info.events.map(e => `
+      <button class="row ${isToday && (e.end || e.start) && (e.end || e.start) < nowHM() ? 'muted' : ''}" data-a="openEvent" data-id="${e.id}" style="--c:${catOf(e.cat).color}">
         <span class="time">${e.start ? esc(e.start) + (e.end ? '–' + esc(e.end) : '') : '종일'}</span>
         <span class="body"><span class="title">${esc(e.title)}</span>${e.memo ? `<span class="memo">${esc(e.memo)}</span>` : ''}</span>
         <span class="dot"></span>
-      </button>`).join('') + `</div>`;
+      </button>`);
+    if (isToday && info.events.some(e => e.start)) {
+      let i = info.events.findIndex(e => e.start && e.start >= nowHM()); if (i < 0) i = evRows.length;
+      evRows.splice(i, 0, nowLine());
+    }
+    html += `<div class="sec">일정</div><div class="list">${evRows.join('')}</div>`;
   }
 
   if (!info.tasks.length && !info.events.length && !info.skipped.length) {
@@ -410,13 +437,40 @@ function viewToday() {
       }
     } else if (pend.length) {
       const items = [...pend].sort((a, b) => byTime(a, b) || catIndex(a.cat) - catIndex(b.cat) || a.sort - b.sort);
-      html += `<div class="sec">시간순</div><div class="list">${items.map(x => taskRow(x, 'time')).join('')}</div>`;
+      const rows = items.map(x => taskRow(x, 'time'));
+      if (isToday && items.some(x => x.time)) {
+        let i = items.findIndex(x => !x.time || x.time >= nowHM()); if (i < 0) i = rows.length;
+        rows.splice(i, 0, nowLine());
+      }
+      html += `<div class="sec">시간순</div><div class="list">${rows.join('')}</div>`;
     }
     if (doneLast && !pend.length) html += `<div class="empty" style="padding:22px 12px">오늘 할 일을 모두 끝냈어요.</div>`;
     if (fin.length) {
       html += `<div class="sec">완료<span class="count">${fin.length}</span></div>
         <div class="list">${fin.map(x => taskRow(x, mode)).join('')}</div>`;
     }
+  }
+
+  const metrics = getMetrics();
+  html += `<div class="sec">기록<button class="sec-btn" data-a="manageMetrics">${metrics.length ? '편집' : '+ 기록 항목 만들기'}</button></div>`;
+  if (metrics.length) {
+    html += `<div class="list">` + metrics.map(m => {
+      const v = recValue(d, m.id), p = prevValue(m.id, d);
+      const diff = v != null && p ? v - p[1] : null;
+      return `<button class="row" data-a="openRec" data-id="${esc(m.id)}" style="--c:${m.color}">
+        <span class="dot"></span>
+        <span class="body"><span class="title">${esc(m.name)}</span>${p ? `<span class="memo">지난 기록 ${fmtNum(p[1])}${esc(m.unit)} · ${fmtMD(p[0])}</span>` : ''}</span>
+        ${diff ? `<span class="diff ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '▲' : '▼'}${fmtNum(Math.abs(diff))}</span>` : ''}
+        <span class="recv ${v == null ? 'empty' : ''}">${v == null ? '입력' : `${fmtNum(v)}<small>${esc(m.unit)}</small>`}</span>
+      </button>`;
+    }).join('') + `</div>`;
+  } else {
+    html += `<p class="hint">몸무게, 수면 시간처럼 매일 바뀌는 숫자를 기록하면 통계에서 그래프로 볼 수 있어요.</p>`;
+  }
+
+  if (d < t) {
+    const undone = Object.values(month(ymOf(d)).todos || {}).filter(x => x.date === d && !x.done).length;
+    if (undone) html += `<button class="btn" style="margin-top:20px" data-a="moveUndone">못 한 할 일 ${undone}개 → 오늘로 옮기기</button>`;
   }
 
   if (info.skipped.length) {
@@ -539,14 +593,16 @@ function viewStats() {
   const t = todayStr();
   const { start, end, label } = statsRange();
   let d = start, cols = '', labels = '', done = 0, total = 0, perfect = 0, recDays = 0;
-  const cat = {};
-  let idx = 0;
+  const cat = {}, rt = {}, wd = {};
+  let idx = 0, run = 0, bestRun = 0;
   while (d <= end) {
     const info = dayItems(d);
     const counted = d <= t && info.total > 0;
     if (counted) {
       done += info.done; total += info.total; recDays++;
-      if (info.pct === 100) perfect++;
+      if (info.pct === 100) { perfect++; run++; bestRun = Math.max(bestRun, run); } else run = 0;
+      const w = parse(d).getDay(); (wd[w] ||= []).push(info.pct);
+      for (const x of info.tasks) if (x.kind === 'routine') { const o = (rt[x.title] ||= { d: 0, t: 0, cat: x.cat }); o.t++; if (x.done) o.d++; }
       for (const x of info.tasks) { (cat[x.cat] ||= { d: 0, t: 0 }); cat[x.cat].t++; if (x.done) cat[x.cat].d++; }
     }
     const h = counted ? Math.max(info.pct, 2) : 0;
@@ -566,6 +622,49 @@ function viewStats() {
     catHtml += `<div class="catrow" style="--c:${c.color}"><div class="h"><span class="dot"></span>${c.name}<small>${v.d}/${v.t}</small><span class="v">${p}%</span></div>
       <div class="bar"><i style="width:${p}%"></i></div></div>`;
   }
+  // 루틴별
+  const rtList = Object.entries(rt).map(([name, v]) => ({ name, ...v, p: Math.round(v.d * 100 / v.t) })).sort((a, b) => b.p - a.p || b.t - a.t);
+  const rtHtml = rtList.map(r => `<div class="catrow" style="--c:${catOf(r.cat).color}"><div class="h"><span class="dot"></span>${esc(r.name)}<small>${r.d}/${r.t}일</small><span class="v">${r.p}%</span></div>
+      <div class="bar"><i style="width:${r.p}%"></i></div></div>`).join('');
+  // 기록 그래프
+  const metricHtml = getMetrics().map(m => {
+    const pts = recSeries(m.id, start, end < t ? end : t);
+    const first = pts[0], last = pts[pts.length - 1];
+    const ch = pts.length > 1 ? last[1] - first[1] : 0;
+    const vs = pts.map(x => x[1]);
+    return `<div class="chart mchart" style="--c:${m.color}">
+      <div class="mh"><span class="dot"></span><b>${esc(m.name)}</b>
+        ${last ? `<span class="v">${fmtNum(last[1])}<small>${esc(m.unit)}</small></span>` : ''}</div>
+      ${pts.length > 1 ? `<div class="msub">기간 변화 <b class="${ch > 0 ? 'up' : ch < 0 ? 'down' : ''}">${ch > 0 ? '+' : ''}${fmtNum(ch)}${esc(m.unit)}</b> · 최저 ${fmtNum(Math.min(...vs))} · 최고 ${fmtNum(Math.max(...vs))}</div>` : ''}
+      ${lineChart(pts, start, end < t ? end : t)}
+    </div>`;
+  }).join('');
+  // 월간 회고
+  let review = '';
+  if (S.statsMode === 'month' && start <= t) {
+    const ym = ymOf(start), [yy, mm] = ym.split('-').map(Number);
+    const pym = addMonths(ym, -1);
+    let pd = 0, ptot = 0;
+    for (let i = 1, n = daysInMonth(pym); i <= n; i++) { const x = dayItems(`${pym}-${pad(i)}`); pd += x.done; ptot += x.total; }
+    const prate = ptot && pd ? Math.round(pd * 100 / ptot) : null;
+    const wdBest = Object.entries(wd).map(([w, arr]) => [Number(w), arr.reduce((a, b) => a + b, 0) / arr.length]).sort((a, b) => b[1] - a[1])[0];
+    const best = rtList[0], worst = [...rtList].reverse().find(r => r.p < 100 && r !== best);
+    const mChanges = getMetrics().map(m => { const pts = recSeries(m.id, start, end); return pts.length > 1 ? `${esc(m.name)} ${fmtNum(pts[0][1])} → ${fmtNum(pts[pts.length - 1][1])}${esc(m.unit)}` : ''; }).filter(Boolean);
+    const lines = [
+      best ? `<li><span>가장 잘 지킨 루틴</span><b>${esc(best.name)}</b><em>${best.d}/${best.t}일</em></li>` : '',
+      worst ? `<li><span>아쉬운 루틴</span><b>${esc(worst.name)}</b><em>${worst.d}/${worst.t}일</em></li>` : '',
+      wdBest ? `<li><span>가장 잘한 요일</span><b>${WD[wdBest[0]]}요일</b><em>평균 ${Math.round(wdBest[1])}%</em></li>` : '',
+      ...mChanges.map(x => `<li><span>기록 변화</span><b>${x}</b></li>`),
+    ].join('');
+    review = `<div class="review">
+      <div class="rv-h">${mm}월 회고${ymOf(t) === ym ? '<small>진행 중</small>' : ''}</div>
+      <div class="rv-grid">
+        <div><b>${rate ?? '–'}${rate != null ? '%' : ''}</b><span>달성률${rate != null && prate != null ? ` · 지난달보다 ${rate - prate >= 0 ? '+' : ''}${rate - prate}%p` : ''}</span></div>
+        <div><b>${perfect}일</b><span>100% 달성 · 최장 ${bestRun}일 연속</span></div>
+      </div>
+      ${lines ? `<ul class="rv-list">${lines}</ul>` : '<p class="hint">기록이 쌓이면 이번 달 요약이 여기에 나타나요.</p>'}
+    </div>`;
+  }
   return `
     <div class="top"><h1>통계</h1><button class="iconbtn" data-a="settings" aria-label="설정">${I.gear}</button></div>
     <div class="seg">
@@ -577,6 +676,7 @@ function viewStats() {
       <b>${label}</b>
       <button class="iconbtn" data-a="statsNext" aria-label="다음">${I.right}</button>
     </div>
+    ${review}
     <div class="tiles">
       <div class="tile"><div class="v">${rate ?? '–'}${rate != null ? '%' : ''}</div><div class="k">달성률</div></div>
       <div class="tile"><div class="v">${perfect}<small style="font-size:14px;color:var(--sub)">/${recDays}일</small></div><div class="k">100% 달성한 날</div></div>
@@ -585,7 +685,29 @@ function viewStats() {
     <div class="sec">날짜별 달성률</div>
     <div class="chart"><div class="cols">${cols}</div><div class="labels">${labels}</div></div>
     <div class="sec">카테고리별</div>
-    ${catHtml ? `<div class="list">${catHtml}</div>` : '<div class="empty">이 기간의 기록이 없어요.</div>'}`;
+    ${catHtml ? `<div class="list">${catHtml}</div>` : '<div class="empty">이 기간의 기록이 없어요.</div>'}
+    ${rtHtml ? `<div class="sec">루틴별</div><div class="list">${rtHtml}</div>` : ''}
+    <div class="sec">기록 변화<button class="sec-btn" data-a="manageMetrics">${getMetrics().length ? '편집' : '+ 기록 항목 만들기'}</button></div>
+    ${metricHtml || '<p class="hint">하루 탭의 "기록"에서 몸무게 같은 수치를 매일 입력하면 여기 그래프로 보여요.</p>'}`;
+}
+
+function lineChart(points, start, end) {
+  if (!points.length) return '<p class="hint" style="margin:6px 2px">이 기간에 입력한 값이 없어요.</p>';
+  const n = diffDays(start, end) + 1, W = 320, H = 120, P = 10;
+  const vs = points.map(p => p[1]);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const m = (hi - lo) * 0.18; lo -= m; hi += m;
+  const X = d => P + (n === 1 ? 0.5 : diffDays(start, d) / (n - 1)) * (W - 2 * P);
+  const Y = v => P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P);
+  const pts = points.map(([d, v]) => `${X(d).toFixed(1)},${Y(v).toFixed(1)}`);
+  const area = `${X(points[0][0]).toFixed(1)},${H - P} ${pts.join(' ')} ${X(points[points.length - 1][0]).toFixed(1)},${H - P}`;
+  return `<svg class="lc" viewBox="0 0 ${W} ${H}" role="img" aria-label="기록 그래프">
+    <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="var(--sep)" stroke-width="1"/>
+    <polygon points="${area}" fill="var(--c)" opacity=".12"/>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="var(--c)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+    ${points.map(([d, v]) => `<circle cx="${X(d).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3.4" fill="var(--c)"><title>${fmtMD(d)} ${fmtNum(v)}</title></circle>`).join('')}
+  </svg>`;
 }
 
 // ===== 시트 (입력창) =====
@@ -613,7 +735,8 @@ function itemSheet(kind, obj) {
       ${isNew ? segRadio('type', [['todo', '할 일 (체크)'], ['event', '일정 (시간)']], kind) : ''}
       <label class="field"><span>제목</span><input class="inp" name="title" value="${esc(obj?.title || '')}" autocomplete="off" enterkeyhint="done"></label>
       <div class="field"><span>카테고리</span>${catChips(getCats(), cat)}</div>
-      <label class="field"><span>날짜</span><input class="inp" type="date" name="date" value="${obj?.date || S.date}"></label>
+      <div class="field"><span class="flabel">날짜${isNew ? '' : ' (바꾸면 그 날로 옮겨져요)'}</span><input class="inp" type="date" name="date" value="${obj?.date || S.date}">
+        <div class="chips quick"><button class="chip-q" data-a="quickDate" data-to="today">오늘</button><button class="chip-q" data-a="quickDate" data-to="tomorrow">내일</button><button class="chip-q" data-a="quickDate" data-to="1">+1일</button><button class="chip-q" data-a="quickDate" data-to="7">+1주</button></div></div>
       <label class="field only-todo"><span>시간 (선택)</span><input class="inp" type="time" name="time" value="${obj?.time || ''}"></label>
       <div class="field only-event"><span>시간 (비워두면 종일)</span>
         <div class="timerow"><input class="inp" type="time" name="start" value="${obj?.start || ''}"><span>–</span><input class="inp" type="time" name="end" value="${obj?.end || ''}"></div></div>
@@ -636,6 +759,8 @@ function routineDaySheet(rid) {
     ${r.link ? `<a class="btn primary" href="${esc(r.link)}" target="_blank" rel="noopener" style="text-decoration:none">바로가기 열기</a>` : ''}
     <form id="f" onsubmit="return false">
       <label class="field"><span>이 날의 메모</span><textarea class="inp" name="memo" rows="5" placeholder="예: 스쿼트 60kg 5x5">${esc(day.memos?.[rid] || '')}</textarea></label>
+      <div class="field"><span class="flabel">다른 날로 미루기</span><div class="timerow"><input class="inp" type="date" name="moveTo" value="${addDays(d, 1)}"><button class="pill" data-a="deferRoutine">미루기</button></div></div>
+      <p class="hint">이 날은 제외되고, 고른 날짜에 같은 이름의 할 일로 추가돼요.</p>
     </form>
     <button class="btn" data-a="${skipped ? 'unskipDay' : 'skipDay'}">${skipped ? '이 날 다시 포함하기' : '이 날만 제외하기'}</button>
     <p class="hint">제외하면 이 날 달성률 계산에서 빠져요. (쉬는 날 등)</p>
@@ -716,6 +841,70 @@ function catSheet(c) {
   if (isNew) $('#f [name=name]').focus();
 }
 
+const mvSvg = up => `<svg viewBox="0 0 24 24"><path d="${up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+function swatchesHtml(o, fallbackSlot) {
+  const slot = o?.slot || fallbackSlot;
+  return `<div class="swatches">${SLOTS.map(n => `<label class="sw" style="--c:var(--cat-${n})"><input type="radio" name="slot" value="${n}" ${n === slot && !validHex(o?.custom) ? 'checked' : ''}><span></span></label>`).join('')}
+    <label class="sw custom" style="--c:${validHex(o?.custom) ? o.custom : '#888888'}"><input type="radio" name="slot" value="custom" ${validHex(o?.custom) ? 'checked' : ''}><span></span>
+      <input type="color" name="customColor" value="${validHex(o?.custom) ? o.custom : '#888888'}" aria-label="직접 색 고르기"></label></div>`;
+}
+function readSwatch(fd, prevSlot) {
+  const isCustom = fd.get('slot') === 'custom';
+  return { slot: isCustom ? (prevSlot || 8) : (Number(fd.get('slot')) || 1), custom: isCustom && validHex(fd.get('customColor')) ? fd.get('customColor') : '' };
+}
+function metricList() {
+  const ms = getMetrics();
+  return `<div class="list" id="metricList">${ms.length ? ms.map((m, i) => `
+    <div class="catrow2" style="--c:${m.color}">
+      <span class="dot"></span>
+      <button class="name" data-a="editMetric" data-id="${esc(m.id)}">${esc(m.name)}${m.unit ? ` <small style="color:var(--sub)">(${esc(m.unit)})</small>` : ''}</button>
+      <button class="mv" data-a="moveMetric" data-id="${esc(m.id)}" data-dir="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${mvSvg(true)}</button>
+      <button class="mv" data-a="moveMetric" data-id="${esc(m.id)}" data-dir="1" aria-label="아래로" ${i === ms.length - 1 ? 'disabled' : ''}>${mvSvg(false)}</button>
+    </div>`).join('') : '<div class="row"><span class="body" style="color:var(--sub)">아직 기록 항목이 없어요.</span></div>'}</div>`;
+}
+function saveMetrics(list) {
+  const clean = list.map(({ id, name, unit, slot, custom }) => ({ id, name, unit: unit || '', slot, custom: validHex(custom) ? custom : '' }));
+  S.settings = { ...S.settings, metrics: clean };
+  backend.set('settings', null, ['metrics'], clean);
+  render();
+}
+function metricManagerSheet() {
+  F = { kind: 'metricManager' };
+  openSheet(`${sheetHead('기록 항목', '')}
+    <p class="hint">매일 숫자로 남길 항목이에요. 이름을 누르면 수정·삭제할 수 있어요.</p>
+    ${metricList()}
+    <button class="btn primary" data-a="addMetric">+ 기록 항목 추가</button>`);
+}
+function metricSheet(m) {
+  const isNew = !m;
+  F = { kind: 'metric', obj: m };
+  const used = new Set(getMetrics().map(x => x.slot));
+  openSheet(`${sheetHead(isNew ? '기록 항목 추가' : '기록 항목 편집', 'saveMetric')}
+    <form id="f" onsubmit="return false">
+      ${isNew ? `<div class="chips quick" style="margin-top:4px">${METRIC_PRESETS.map(([n, u]) => `<button class="chip-q" data-a="presetMetric" data-name="${n}" data-unit="${u}">${n}</button>`).join('')}</div>` : ''}
+      <label class="field"><span>이름</span><input class="inp" name="name" value="${esc(m?.name || '')}" maxlength="12" placeholder="예: 몸무게" autocomplete="off" enterkeyhint="done"></label>
+      <label class="field"><span>단위 (선택)</span><input class="inp" name="unit" value="${esc(m?.unit || '')}" maxlength="6" placeholder="예: kg" autocomplete="off" enterkeyhint="done"></label>
+      <div class="field"><span>그래프 색</span>${swatchesHtml(m, SLOTS.find(n => !used.has(n)) || 1)}</div>
+      ${isNew ? '' : '<button class="btn danger" data-a="deleteMetric">기록 항목 삭제</button><p class="hint">삭제하면 목록과 그래프에서 사라져요.</p>'}
+      <button class="btn" data-a="manageMetrics">기록 항목 목록으로</button>
+    </form>`);
+  if (isNew) $('#f [name=name]').focus();
+}
+function recSheet(id) {
+  const m = getMetrics().find(x => x.id === id); if (!m) return;
+  const d = S.date, v = recValue(d, id), p = prevValue(id, d);
+  F = { kind: 'rec', id, date: d };
+  openSheet(`${sheetHead(esc(m.name), 'saveRec')}
+    <div class="info">${fmtFull(d)}</div>
+    <form id="f" onsubmit="return false">
+      <label class="field"><span>값${m.unit ? ` (${esc(m.unit)})` : ''}</span>
+        <input class="inp big" name="val" type="text" inputmode="decimal" value="${v ?? ''}" placeholder="${p ? fmtNum(p[1]) : '0'}" autocomplete="off" enterkeyhint="done"></label>
+    </form>
+    ${p ? `<p class="hint">지난 기록: ${fmtNum(p[1])}${esc(m.unit)} (${fmtMD(p[0])})</p>` : ''}
+    ${v != null ? '<button class="btn danger" data-a="clearRec">이 날 기록 지우기</button>' : ''}`, true);
+  $('#f [name=val]').focus();
+}
+
 function catManagerSheet() {
   F = { kind: 'catManager' };
   openSheet(`${sheetHead('카테고리 편집', '')}
@@ -765,8 +954,8 @@ function routineChain(r) {
 
 const A = {
   tab(el) { S.tab = el.dataset.tab; if (S.tab === 'today') S.date = S.date || todayStr(); render(); window.scrollTo(0, 0); },
-  prevDay() { S.date = addDays(S.date, -1); render(); },
-  nextDay() { S.date = addDays(S.date, 1); render(); },
+  prevDay() { S.date = addDays(S.date, -1); render(); slideIn(-1); },
+  nextDay() { S.date = addDays(S.date, 1); render(); slideIn(1); },
   goToday() { S.date = todayStr(); render(); },
   toggle(el) {
     const { kind, id } = el.dataset;
@@ -897,6 +1086,57 @@ const A = {
   sortMode(el) { S.settings = { ...S.settings, sortMode: el.dataset.mode }; backend.set('settings', null, ['sortMode'], el.dataset.mode); render(); },
   toggleDoneLast() { const v = S.settings.doneLast === false; S.settings = { ...S.settings, doneLast: v }; backend.set('settings', null, ['doneLast'], v); render(); },
   addCat() { catSheet(null); },
+  manageMetrics() { metricManagerSheet(); },
+  addMetric() { metricSheet(null); },
+  editMetric(el) { const m = getMetrics().find(x => x.id === el.dataset.id); if (m) metricSheet(m); },
+  presetMetric(el) { $('#f [name=name]').value = el.dataset.name; $('#f [name=unit]').value = el.dataset.unit; },
+  moveMetric(el) {
+    const ms = getMetrics(), i = ms.findIndex(x => x.id === el.dataset.id), j = i + Number(el.dataset.dir);
+    if (i < 0 || j < 0 || j >= ms.length) return;
+    [ms[i], ms[j]] = [ms[j], ms[i]]; saveMetrics(ms);
+    $('#metricList').outerHTML = metricList();
+  },
+  saveMetric() {
+    const fd = new FormData($('#f'));
+    const name = (fd.get('name') || '').trim(); if (!name) return toast('이름을 입력하세요');
+    const unit = (fd.get('unit') || '').trim();
+    const ms = getMetrics();
+    const sw = readSwatch(fd, F.obj?.slot);
+    if (F.obj) saveMetrics(ms.map(x => x.id === F.obj.id ? { ...x, name, unit, ...sw } : x));
+    else saveMetrics([...ms, { id: 'm' + newId(), name, unit, ...sw }]);
+    metricManagerSheet();
+  },
+  deleteMetric() {
+    if (!confirm(`"${F.obj.name}" 기록 항목을 삭제할까요?`)) return;
+    saveMetrics(getMetrics().filter(x => x.id !== F.obj.id));
+    metricManagerSheet();
+  },
+  openRec(el) { recSheet(el.dataset.id); },
+  saveRec() {
+    const raw = (new FormData($('#f')).get('val') || '').trim().replace(',', '.');
+    if (!raw) { M.setDay(F.date, ['rec', F.id], DEL); closeSheet(); return; }
+    const n = Number(raw); if (!isFinite(n)) return toast('숫자를 입력하세요');
+    M.setDay(F.date, ['rec', F.id], n); closeSheet();
+  },
+  clearRec() { M.setDay(F.date, ['rec', F.id], DEL); closeSheet(); },
+  quickDate(el) {
+    const inp = $('#f [name=date]'), to = el.dataset.to, t = todayStr();
+    inp.value = to === 'today' ? t : to === 'tomorrow' ? addDays(t, 1) : addDays(inp.value || S.date, Number(to));
+    toast(`${fmtFull(inp.value)} · 저장을 누르면 적용돼요`);
+  },
+  moveUndone() {
+    const t = todayStr(), list = Object.values(month(ymOf(S.date)).todos || {}).filter(x => x.date === S.date && !x.done);
+    list.forEach(x => { if (ymOf(x.date) !== ymOf(t)) M.remove('todos', x); M.put('todos', { ...x, date: t }); });
+    toast(`${list.length}개를 오늘로 옮겼어요`);
+  },
+  deferRoutine() {
+    const r = S.routines[F.id]; if (!r) return;
+    const to = new FormData($('#f')).get('moveTo');
+    if (!to || to === F.date) return toast('옮길 날짜를 고르세요');
+    M.setDay(F.date, ['skip', F.id], true);
+    M.put('todos', { id: newId(), title: r.title, cat: r.cat, date: to, memo: '', link: r.link || '', time: r.time || '', done: false, created: Date.now() });
+    closeSheet(); toast(`${fmtFull(to)}로 미뤘어요`);
+  },
   manageCats() { catManagerSheet(); },
   editCat(el) { const c = getCats().find(x => x.id === el.dataset.id); if (c) catSheet(c); },
   moveCat(el) {
@@ -999,6 +1239,47 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// 스와이프: 하루(날짜) · 달력(월) · 통계(기간)
+function slideIn(dir) {
+  const el = document.querySelector('.app');
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.animate([{ transform: `translateX(${dir * 36}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
+}
+let sw = null;
+document.addEventListener('touchstart', e => {
+  sw = null;
+  if (e.touches.length !== 1 || S.screen !== 'app' || $('#sheet-root').classList.contains('open')) return;
+  if (e.target.closest('input,textarea,.tabs')) return;
+  const p = e.touches[0]; sw = { x: p.clientX, y: p.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!sw) return;
+  const p = e.changedTouches[0], dx = p.clientX - sw.x, dy = p.clientY - sw.y, dt = Date.now() - sw.t;
+  sw = null;
+  if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 700) return;
+  const dir = dx < 0 ? 1 : -1;
+  if (S.tab === 'today') S.date = addDays(S.date, dir);
+  else if (S.tab === 'calendar') S.calYm = addMonths(S.calYm, dir);
+  else if (S.tab === 'stats') S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, 7 * dir) : addMonths(ymOf(S.statsRef), dir) + '-01';
+  else return;
+  render(); slideIn(dir);
+}, { passive: true });
+
+// 현재 시각 갱신 (하루 탭, 오늘일 때)
+setInterval(() => {
+  if (S.screen !== 'app' || S.tab !== 'today' || $('#sheet-root').classList.contains('open')) return;
+  if (S.date === todayStr()) render();
+}, 30000);
+
+// 입력창에서 엔터 = 저장 (한글 조합 중엔 무시)
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  const el = e.target;
+  if (!el.closest || !el.closest('#sheet-root form') || el.tagName === 'TEXTAREA') return;
+  const save = document.querySelector('#sheet-root .sheet-head .textbtn');
+  if (save) { e.preventDefault(); save.click(); }
+});
+
 let toastTimer;
 function toast(msg) {
   const el = $('#toast');
@@ -1016,6 +1297,7 @@ function startApp() {
     if (S.settings.theme) applyTheme(S.settings.theme);
     if ($('#themeGrid')) $('#themeGrid').outerHTML = themeGrid();
     if ($('#catList')) $('#catList').outerHTML = catList();
+    if ($('#metricList')) $('#metricList').outerHTML = metricList();
     scheduleRender();
   });
   render();
