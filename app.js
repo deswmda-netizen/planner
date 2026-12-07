@@ -1,11 +1,20 @@
 // ===== 기본 설정 =====
-const CATS = [
-  { id: 'exercise', name: '운동' },
-  { id: 'work', name: '작업' },
-  { id: 'diet', name: '식단' },
-  { id: 'growth', name: '자기계발' },
-  { id: 'meet', name: '약속' },
-].map(c => ({ ...c, color: `var(--cat-${c.id})` }));
+const DEFAULT_CATS = [
+  { id: 'exercise', name: '운동', slot: 1 },
+  { id: 'work', name: '작업', slot: 2 },
+  { id: 'diet', name: '식단', slot: 3 },
+  { id: 'growth', name: '자기계발', slot: 4 },
+  { id: 'meet', name: '약속', slot: 5 },
+];
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const withColor = c => ({ ...c, color: `var(--cat-${c.slot || 8})` });
+// 카테고리 목록은 설정(계정)에 저장 — 없으면 기본값
+function getCats() {
+  const list = S.settings?.categories;
+  return (Array.isArray(list) && list.length ? list : DEFAULT_CATS).map(withColor);
+}
+const OTHER_CAT = { id: '__other', name: '기타', color: 'var(--sub)' };
+const prefCat = pref => { const cs = getCats(); return (cs.find(c => c.id === pref) || cs[0]).id; };
 
 // ===== 테마 =====
 const THEMES = [
@@ -41,8 +50,14 @@ function loadAllThemeFonts() {
   document.head.appendChild(l);
 }
 try { applyTheme(localStorage.getItem('planner-theme') || 'default'); } catch { applyTheme('default'); }
-const ROUTINE_CATS = CATS.filter(c => c.id !== 'meet');
-const catOf = id => CATS.find(c => c.id === id) || CATS[1];
+const catOf = id => getCats().find(c => c.id === id) || OTHER_CAT;
+// 카테고리 순서대로 묶고, 삭제된 카테고리 항목은 '기타'로
+function groupByCat(items, getCat) {
+  const cats = getCats(), ids = new Set(cats.map(c => c.id));
+  const groups = cats.map(c => ({ c, items: items.filter(x => getCat(x) === c.id) }));
+  groups.push({ c: OTHER_CAT, items: items.filter(x => !ids.has(getCat(x))) });
+  return groups.filter(g => g.items.length);
+}
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const DEL = Symbol('delete');
 
@@ -244,7 +259,7 @@ function schedText(r) {
   }
   return '';
 }
-const catIndex = id => { const i = CATS.findIndex(c => c.id === id); return i < 0 ? 99 : i; };
+const catIndex = id => { const i = getCats().findIndex(c => c.id === id); return i < 0 ? 99 : i; };
 const hasSuccessor = id => Object.values(S.routines).some(x => x.prev === id);
 
 function dayItems(date) {
@@ -356,9 +371,7 @@ function viewToday() {
     html += `<div class="empty">이 날은 할 일이 없어요.<br>+ 버튼으로 추가하거나 루틴 탭에서 루틴을 만들어 보세요.</div>`;
   }
 
-  for (const c of CATS) {
-    const items = info.tasks.filter(x => x.cat === c.id);
-    if (!items.length) continue;
+  for (const { c, items } of groupByCat(info.tasks, x => x.cat)) {
     const dn = items.filter(x => x.done).length;
     html += `<div class="sec" style="--c:${c.color}"><span class="dot"></span>${c.name}<span class="count">${dn}/${items.length}</span></div>
       <div class="list">${items.map(taskRow).join('')}</div>`;
@@ -441,9 +454,8 @@ function viewRoutines() {
       <span class="memo">${schedText(r)}${r.from > t ? ` · ${fmtMD(r.from)}부터` : ''}${r.until ? ` · ${fmtMD(r.until)}까지` : ''}</span></span></button>`;
   let html = `<div class="top"><h1>루틴</h1><button class="textbtn" data-a="addRoutine">+ 추가</button></div>`;
   if (!active.length) html += `<div class="empty">아직 루틴이 없어요.<br>매일 반복할 일을 루틴으로 만들면 날마다 체크리스트에 자동으로 떠요.</div>`;
-  for (const c of ROUTINE_CATS) {
-    const list = active.filter(r => r.cat === c.id).sort((a, b) => (a.order || 0) - (b.order || 0));
-    if (!list.length) continue;
+  for (const { c, items } of groupByCat(active, r => r.cat)) {
+    const list = items.sort((a, b) => (a.order || 0) - (b.order || 0));
     html += `<div class="sec" style="--c:${c.color}"><span class="dot"></span>${c.name}<span class="count">${list.length}개</span></div>
       <div class="list">${list.map(row).join('')}</div>`;
   }
@@ -504,7 +516,9 @@ function viewStats() {
   }
   const rate = total ? Math.round(done * 100 / total) : null;
   let catHtml = '';
-  for (const c of CATS) {
+  const known = new Set(getCats().map(c => c.id));
+  for (const k of Object.keys(cat)) if (!known.has(k)) { const o = (cat.__other ||= { d: 0, t: 0 }); o.d += cat[k].d; o.t += cat[k].t; }
+  for (const c of [...getCats(), OTHER_CAT]) {
     const v = cat[c.id]; if (!v) continue;
     const p = Math.round(v.d * 100 / v.t);
     catHtml += `<div class="catrow" style="--c:${c.color}"><div class="h"><span class="dot"></span>${c.name}<small>${v.d}/${v.t}</small><span class="v">${p}%</span></div>
@@ -551,12 +565,12 @@ const segRadio = (name, opts, sel) => `<div class="seg">${opts.map(([v, l]) => `
 function itemSheet(kind, obj) {
   const isNew = !obj;
   F = { kind, obj };
-  const cat = obj?.cat || (kind === 'event' ? 'meet' : 'work');
+  const cat = obj?.cat || prefCat(kind === 'event' ? 'meet' : 'work');
   openSheet(`${sheetHead(isNew ? '추가' : kind === 'event' ? '일정' : '할 일', 'saveItem')}
     <form id="f" data-type="${kind}" onsubmit="return false">
       ${isNew ? segRadio('type', [['todo', '할 일 (체크)'], ['event', '일정 (시간)']], kind) : ''}
       <label class="field"><span>제목</span><input class="inp" name="title" value="${esc(obj?.title || '')}" autocomplete="off" enterkeyhint="done"></label>
-      <div class="field"><span>카테고리</span>${catChips(CATS, cat)}</div>
+      <div class="field"><span>카테고리</span>${catChips(getCats(), cat)}</div>
       <label class="field"><span>날짜</span><input class="inp" type="date" name="date" value="${obj?.date || S.date}"></label>
       <div class="field only-event"><span>시간 (비워두면 종일)</span>
         <div class="timerow"><input class="inp" type="time" name="start" value="${obj?.start || ''}"><span>–</span><input class="inp" type="time" name="end" value="${obj?.end || ''}"></div></div>
@@ -596,7 +610,7 @@ function routineSheet(r) {
   openSheet(`${sheetHead(isNew ? '루틴 추가' : '루틴 수정', 'saveRoutine')}
     <form id="f" data-rtype="${type}" onsubmit="return false">
       <label class="field"><span>이름</span><input class="inp" name="title" value="${esc(r?.title || '')}" placeholder="예: 헬스 1시간" autocomplete="off" enterkeyhint="done"></label>
-      <div class="field"><span>카테고리</span>${catChips(ROUTINE_CATS, r?.cat || 'exercise')}</div>
+      <div class="field"><span>카테고리</span>${catChips(getCats(), r?.cat || prefCat('exercise'))}</div>
       <label class="field"><span>바로가기 링크 (선택)</span><input class="inp" name="link" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://..." value="${esc(r?.link || '')}"></label>
       <div class="field"><span>반복</span>${segRadio('rtype', [['daily', '매일'], ['weekly', '요일'], ['interval', '간격'], ['monthly', '매월']], type)}</div>
       <div class="field only-weekly"><span>요일 선택</span><div class="chips days">${dayChips}</div></div>
@@ -616,10 +630,42 @@ function themeGrid() {
     <button class="theme ${t.id === cur ? 'on' : ''}" data-a="setTheme" data-id="${t.id}">
       <span class="tprev" data-theme="${t.id}">
         <span class="tcard"><span class="tpct">72%</span><span class="tbar"><i></i></span></span>
-        <span class="tdots">${CATS.map(c => `<b style="background-color:${c.color}"></b>`).join('')}</span>
+        <span class="tdots">${[1, 2, 3, 4, 5].map(n => `<b style="background-color:var(--cat-${n})"></b>`).join('')}</span>
       </span>
       <span class="tname">${t.name}</span><span class="tdesc">${t.desc}</span>
     </button>`).join('')}</div>`;
+}
+
+function catList() {
+  const cs = getCats();
+  return `<div class="list" id="catList">${cs.map((c, i) => `
+    <div class="catrow2" style="--c:${c.color}">
+      <span class="dot"></span>
+      <button class="name" data-a="editCat" data-id="${esc(c.id)}">${esc(c.name)}</button>
+      <button class="mv" data-a="moveCat" data-id="${esc(c.id)}" data-dir="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="mv" data-a="moveCat" data-id="${esc(c.id)}" data-dir="1" aria-label="아래로" ${i === cs.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>`).join('')}</div>`;
+}
+function saveCats(list) {
+  const clean = list.map(({ id, name, slot }) => ({ id, name, slot }));
+  S.settings = { ...S.settings, categories: clean };
+  backend.set('settings', null, ['categories'], clean);
+  render();
+}
+function catSheet(c) {
+  const isNew = !c;
+  const used = new Set(getCats().map(x => x.slot));
+  const slot = c?.slot || SLOTS.find(n => !used.has(n)) || 1;
+  F = { kind: 'cat', obj: c };
+  openSheet(`${sheetHead(isNew ? '카테고리 추가' : '카테고리 편집', 'saveCat')}
+    <form id="f" onsubmit="return false">
+      <label class="field"><span>이름</span><input class="inp" name="name" value="${esc(c?.name || '')}" maxlength="12" placeholder="예: 독서, 집안일" autocomplete="off" enterkeyhint="done"></label>
+      <div class="field"><span>색 (테마마다 어울리는 색으로 바뀌어요)</span>
+        <div class="swatches">${SLOTS.map(n => `<label class="sw" style="--c:var(--cat-${n})"><input type="radio" name="slot" value="${n}" ${n === slot ? 'checked' : ''}><span></span></label>`).join('')}</div></div>
+      ${isNew ? '' : '<button class="btn danger" data-a="deleteCat">카테고리 삭제</button><p class="hint">삭제해도 이미 만든 루틴·할 일·기록은 지워지지 않고 "기타"로 표시돼요. 나중에 각 항목에서 다른 카테고리로 바꿀 수 있어요.</p>'}
+      <button class="btn" data-a="settings">설정으로 돌아가기</button>
+    </form>`);
+  if (isNew) $('#f [name=name]').focus();
 }
 
 function settingsSheet() {
@@ -629,6 +675,9 @@ function settingsSheet() {
     <div class="sec">테마</div>
     ${themeGrid()}
     <p class="hint">${local ? '이 기기에 저장돼요.' : '선택한 테마는 계정에 저장돼서 폰·PC 모두 같이 바뀌어요.'}</p>
+    <div class="sec">카테고리</div>
+    ${catList()}
+    <button class="btn" data-a="addCat">+ 카테고리 추가</button>
     <div class="sec">계정</div>
     <div class="list"><div class="row"><span class="body">${local ? '로컬 모드 — 이 기기에만 저장돼요 (동기화 꺼짐)' : esc(S.user?.email || '')}</span></div></div>
     ${local ? '' : '<button class="btn" data-a="logout">로그아웃</button>'}
@@ -789,6 +838,33 @@ const A = {
   statsPrev() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, -7) : addMonths(ymOf(S.statsRef), -1) + '-01'; render(); },
   statsNext() { S.statsRef = S.statsMode === 'week' ? addDays(S.statsRef, 7) : addMonths(ymOf(S.statsRef), 1) + '-01'; render(); },
   settings() { settingsSheet(); },
+  addCat() { catSheet(null); },
+  editCat(el) { const c = getCats().find(x => x.id === el.dataset.id); if (c) catSheet(c); },
+  moveCat(el) {
+    const cs = getCats(), i = cs.findIndex(x => x.id === el.dataset.id), j = i + Number(el.dataset.dir);
+    if (i < 0 || j < 0 || j >= cs.length) return;
+    [cs[i], cs[j]] = [cs[j], cs[i]];
+    saveCats(cs);
+    $('#catList').outerHTML = catList();
+  },
+  saveCat() {
+    const fd = new FormData($('#f'));
+    const name = (fd.get('name') || '').trim();
+    if (!name) return toast('이름을 입력하세요');
+    const slot = Number(fd.get('slot')) || 1;
+    const cs = getCats();
+    if (cs.some(x => x.name === name && x.id !== F.obj?.id)) return toast('같은 이름이 이미 있어요');
+    if (F.obj) saveCats(cs.map(x => x.id === F.obj.id ? { ...x, name, slot } : x));
+    else saveCats([...cs, { id: 'c' + newId(), name, slot }]);
+    settingsSheet();
+  },
+  deleteCat() {
+    const cs = getCats();
+    if (cs.length <= 1) return toast('카테고리는 하나 이상 있어야 해요');
+    if (!confirm(`"${F.obj.name}" 카테고리를 삭제할까요?`)) return;
+    saveCats(cs.filter(x => x.id !== F.obj.id));
+    settingsSheet();
+  },
   setTheme(el) {
     applyTheme(el.dataset.id);
     if (backend) backend.set('settings', null, ['theme'], el.dataset.id);
@@ -846,8 +922,9 @@ document.addEventListener('change', e => {
   if (el.name === 'type') {
     form.dataset.type = el.value;
     const cur = form.querySelector('[name=cat]:checked')?.value;
-    if (el.value === 'event' && cur === 'work') form.querySelector('[name=cat][value=meet]').checked = true;
-    if (el.value === 'todo' && cur === 'meet') form.querySelector('[name=cat][value=work]').checked = true;
+    const pick = id => { const r = form.querySelector(`[name=cat][value="${id}"]`); if (r) r.checked = true; };
+    if (el.value === 'event' && cur === 'work') pick('meet');
+    if (el.value === 'todo' && cur === 'meet') pick('work');
   }
 });
 document.addEventListener('visibilitychange', () => {
@@ -876,6 +953,8 @@ function startApp() {
     S.settings = st || {};
     if (S.settings.theme) applyTheme(S.settings.theme);
     if ($('#themeGrid')) $('#themeGrid').outerHTML = themeGrid();
+    if ($('#catList')) $('#catList').outerHTML = catList();
+    scheduleRender();
   });
   render();
 }
