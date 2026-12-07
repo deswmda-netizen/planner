@@ -63,9 +63,17 @@ const fmtFull = s => `${fmtMD(s)} (${WD[parse(s).getDay()]})`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const $ = sel => document.querySelector(sel);
+function normLink(v) {
+  let s = String(v || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; }
+}
+const linkBtn = url => url ? `<a class="linkout" href="${esc(url)}" target="_blank" rel="noopener" aria-label="바로가기 열기">${I.ext}</a>` : '';
 
 // ===== 아이콘 =====
 const I = {
+  ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -245,11 +253,11 @@ function dayItems(date) {
   const occ = Object.values(S.routines).filter(r => occurs(r, date));
   const routines = occ.filter(r => !day.skip?.[r.id]).map(r => ({
     kind: 'routine', id: r.id, title: r.title, cat: r.cat, done: !!day.checks?.[r.id],
-    memo: day.memos?.[r.id] || '', sort: r.order || 0,
+    memo: day.memos?.[r.id] || '', sort: r.order || 0, link: r.link || '',
   }));
   const skipped = occ.filter(r => day.skip?.[r.id]);
   const todos = Object.values(m.todos || {}).filter(t => t.date === date).map(t => ({
-    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: 1e13 + (t.created || 0),
+    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: 1e13 + (t.created || 0), link: t.link || '',
   }));
   const events = Object.values(m.events || {}).filter(e => e.date === date)
     .sort((a, b) => (a.start || '').localeCompare(b.start || '') || (a.created || 0) - (b.created || 0));
@@ -307,6 +315,7 @@ function taskRow(x) {
     <button class="body" data-a="openItem" data-kind="${x.kind}" data-id="${x.id}">
       <span class="title">${esc(x.title)}</span>${x.memo ? `<span class="memo">${esc(x.memo)}</span>` : ''}
     </button>
+    ${linkBtn(x.link)}
     ${x.kind === 'routine' ? '<span class="tag">루틴</span>' : ''}
   </div>`;
 }
@@ -551,6 +560,7 @@ function itemSheet(kind, obj) {
       <label class="field"><span>날짜</span><input class="inp" type="date" name="date" value="${obj?.date || S.date}"></label>
       <div class="field only-event"><span>시간 (비워두면 종일)</span>
         <div class="timerow"><input class="inp" type="time" name="start" value="${obj?.start || ''}"><span>–</span><input class="inp" type="time" name="end" value="${obj?.end || ''}"></div></div>
+      <label class="field"><span>바로가기 링크 (선택)</span><input class="inp" name="link" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://..." value="${esc(obj?.link || '')}"></label>
       <label class="field"><span>메모</span><textarea class="inp" name="memo" rows="4">${esc(obj?.memo || '')}</textarea></label>
       ${isNew ? '' : '<button class="btn danger" data-a="deleteItem">삭제</button>'}
     </form>`);
@@ -566,6 +576,7 @@ function routineDaySheet(rid) {
   openSheet(`${sheetHead(esc(r.title), 'saveRoutineMemo')}
     <div class="info"><span class="dot" style="--c:${catOf(r.cat).color}"></span>${catOf(r.cat).name} · ${schedText(r)} 루틴</div>
     <div class="info">${fmtFull(d)}</div>
+    ${r.link ? `<a class="btn primary" href="${esc(r.link)}" target="_blank" rel="noopener" style="text-decoration:none">바로가기 열기</a>` : ''}
     <form id="f" onsubmit="return false">
       <label class="field"><span>이 날의 메모</span><textarea class="inp" name="memo" rows="5" placeholder="예: 스쿼트 60kg 5x5">${esc(day.memos?.[rid] || '')}</textarea></label>
     </form>
@@ -586,6 +597,7 @@ function routineSheet(r) {
     <form id="f" data-rtype="${type}" onsubmit="return false">
       <label class="field"><span>이름</span><input class="inp" name="title" value="${esc(r?.title || '')}" placeholder="예: 헬스 1시간" autocomplete="off" enterkeyhint="done"></label>
       <div class="field"><span>카테고리</span>${catChips(ROUTINE_CATS, r?.cat || 'exercise')}</div>
+      <label class="field"><span>바로가기 링크 (선택)</span><input class="inp" name="link" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://..." value="${esc(r?.link || '')}"></label>
       <div class="field"><span>반복</span>${segRadio('rtype', [['daily', '매일'], ['weekly', '요일'], ['interval', '간격'], ['monthly', '매월']], type)}</div>
       <div class="field only-weekly"><span>요일 선택</span><div class="chips days">${dayChips}</div></div>
       <div class="field only-interval"><span>며칠마다 (2 = 격일)</span><div class="inline"><input class="inp" type="number" name="every" min="2" max="60" inputmode="numeric" value="${r?.every || 2}"><span>일마다</span></div></div>
@@ -669,7 +681,9 @@ const A = {
     const title = (fd.get('title') || '').trim();
     if (!title) return toast('제목을 입력하세요');
     const date = fd.get('date') || S.date;
-    const base = { title, cat: fd.get('cat') || 'work', date, memo: (fd.get('memo') || '').trim() };
+    const link = normLink(fd.get('link'));
+    if (link === null) return toast('링크 주소가 올바르지 않아요');
+    const base = { title, cat: fd.get('cat') || 'work', date, memo: (fd.get('memo') || '').trim(), link };
     const coll = kind === 'event' ? 'events' : 'todos';
     let obj;
     if (kind === 'event') obj = { ...(F.obj || { id: newId(), created: Date.now() }), ...base, start: fd.get('start') || '', end: fd.get('end') || '' };
@@ -713,6 +727,8 @@ const A = {
     const monthDays = [...new Set((fd.get('monthDays') || '').split(/[,\s]+/).map(Number).filter(n => n >= 1 && n <= 31))];
     if (type === 'weekly' && !days.length) return toast('요일을 하나 이상 고르세요');
     if (type === 'monthly' && !monthDays.length) return toast('날짜를 입력하세요 (예: 1, 15)');
+    const link = normLink(fd.get('link'));
+    if (link === null) return toast('링크 주소가 올바르지 않아요');
     const ex = F.obj;
     const from = ex && ex.from < t ? ex.from : (fd.get('from') || t);
     const until = fd.get('until') || null;
@@ -720,7 +736,7 @@ const A = {
     const data = {
       title, cat: fd.get('cat') || 'exercise', type,
       days: type === 'weekly' ? days : [], every: type === 'interval' ? every : 0,
-      monthDays: type === 'monthly' ? monthDays : [], until,
+      monthDays: type === 'monthly' ? monthDays : [], until, link,
     };
     if (!ex) {
       M.saveRoutine({ id: newId(), ...data, from, anchor: from, order: Date.now(), created: Date.now(), prev: null });
