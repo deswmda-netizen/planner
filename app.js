@@ -507,6 +507,33 @@ function viewToday() {
   return html;
 }
 
+// 한 달 달력 칸 (달력 탭과 통계 월간에서 같이 씀)
+function calGrid(ym) {
+  const t = todayStr();
+  const [y, m] = ym.split('-').map(Number);
+  const first = new Date(y, m - 1, 1).getDay();
+  const n = daysInMonth(ym);
+  let cells = '';
+  for (let i = 0; i < first; i++) cells += '<div class="cell blank"></div>';
+  for (let day = 1; day <= n; day++) {
+    const date = `${ym}-${pad(day)}`;
+    const info = dayItems(date);
+    let style = '', cls = '', p = '';
+    if (date <= t && info.total) {
+      if (info.pct === 100) cls = 'full';
+      else style = `--a:${(0.07 + 0.43 * info.pct / 100).toFixed(2)}`;
+      p = info.pct + '%';
+    }
+    if (date === t) cls += ' today';
+    if (parse(date).getDay() === 0) cls += ' sun';
+    cells += `<button class="cell ${cls}" style="${style}" data-a="openDate" data-date="${date}">
+      <span class="n">${day}</span><span class="p">${p}</span>${info.events.length ? '<span class="ev"></span>' : ''}</button>`;
+  }
+  return `<div class="wk">${WD.map(w => `<div>${w}</div>`).join('')}</div>
+    <div class="cal">${cells}</div>
+    <div class="legend">0% <i style="--a:.07"></i><i style="--a:.28"></i><i style="--a:.5"></i><i class="f"></i> 100%</div>`;
+}
+
 function viewCalendar() {
   const ym = S.calYm, t = todayStr();
   const [y, m] = ym.split('-').map(Number);
@@ -706,6 +733,7 @@ function viewStats() {
       <div class="tile"><div class="v">${perfect}<small style="font-size:14px;color:var(--sub)">/${recDays}일</small></div><div class="k">100% 달성한 날</div></div>
       <div class="tile"><div class="v">${streak()}일</div><div class="k">연속 100% (현재)</div></div>
     </div>
+    ${S.statsMode === 'month' ? `<div class="sec">달력</div>${calGrid(ymOf(start))}` : ''}
     <div class="sec">날짜별 달성률</div>
     <div class="chart"><div class="cols">${cols}</div><div class="labels">${labels}</div></div>
     <div class="sec">카테고리별</div>
