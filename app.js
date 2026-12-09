@@ -107,6 +107,7 @@ const I = {
   grip: '<svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   sortI: '<svg viewBox="0 0 24 24"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  xmark: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -298,12 +299,12 @@ function dayItems(date) {
   const day = m.days?.[ddOf(date)] || {};
   const occ = Object.values(S.routines).filter(r => occurs(r, date));
   const routines = occ.filter(r => !day.skip?.[r.id]).map(r => ({
-    kind: 'routine', id: r.id, title: r.title, cat: r.cat, done: !!day.checks?.[r.id],
+    kind: 'routine', id: r.id, title: r.title, cat: r.cat, done: !!day.checks?.[r.id], failed: !day.checks?.[r.id] && !!day.fails?.[r.id],
     memo: day.memos?.[r.id] || '', sort: r.order || 0, link: r.link || '', time: r.time || '',
   }));
   const skipped = occ.filter(r => day.skip?.[r.id]);
   const todos = Object.values(m.todos || {}).filter(t => t.date === date).map(t => ({
-    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, memo: t.memo || '', sort: typeof t.order === 'number' ? t.order : 1e13 + (t.created || 0), link: t.link || '', time: t.time || '',
+    kind: 'todo', id: t.id, title: t.title, cat: t.cat, done: !!t.done, failed: !t.done && !!t.failed, memo: t.memo || '', sort: typeof t.order === 'number' ? t.order : 1e13 + (t.created || 0), link: t.link || '', time: t.time || '',
   }));
   const events = Object.values(m.events || {}).filter(e => e.date === date)
     .sort((a, b) => (a.start || '').localeCompare(b.start || '') || (a.created || 0) - (b.created || 0));
@@ -372,8 +373,8 @@ function taskRow(x, mode) {
   const tm = mode !== 'time' && x.time ? `<span class="tm ${late ? 'late' : ''}">${esc(x.time)}</span>` : '';
   const catTag = mode === 'time' ? `<span class="ctag"><i class="dot"></i>${esc(c.name)}</span>` : '';
   const grip = S.reorder ? `<span class="grip" data-drag="row" aria-label="끌어서 순서 바꾸기">${I.grip}</span>` : '';
-  return `<div class="row drow ${x.done ? 'done' : ''}" data-key="${key}" data-kind="${x.kind}" data-id="${x.id}" style="--c:${c.color}">
-    <button class="check" data-a="toggle" data-kind="${x.kind}" data-id="${x.id}" aria-label="완료 표시">${I.check}</button>
+  return `<div class="row drow ${x.done ? 'done' : ''} ${x.failed ? 'failed' : ''}" data-key="${key}" data-kind="${x.kind}" data-id="${x.id}" style="--c:${c.color}">
+    <button class="check" data-a="toggle" data-kind="${x.kind}" data-id="${x.id}" aria-label="${x.failed ? '못 함 (누르면 해제)' : '완료 표시 (꾹 누르면 못 함)'}">${x.failed ? I.xmark : I.check}</button>
     ${lead}
     <button class="body" data-a="openItem" data-kind="${x.kind}" data-id="${x.id}">
       <span class="title">${tm}${esc(x.title)}</span>${x.memo ? `<span class="memo">${esc(x.memo)}</span>` : ''}${catTag}
@@ -457,8 +458,9 @@ function viewToday() {
       <button class="pill icon" data-a="toggleReorder" aria-label="순서 편집" title="순서 편집">${I.sortI}</button></div>
     </div>`;
     const byTime = (a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || '').localeCompare(b.time || '');
-    const pend = doneLast ? info.tasks.filter(x => !x.done) : info.tasks;
-    const fin = doneLast ? info.tasks.filter(x => x.done) : [];
+    const pend = doneLast ? info.tasks.filter(x => !x.done && !x.failed) : info.tasks;
+    const fin = doneLast ? info.tasks.filter(x => x.done || x.failed) : [];
+    const nFail = fin.filter(x => x.failed).length;
     if (mode === 'cat') {
       html += `<div class="grps" data-box="cats">`;
       // 이 날만 따로 정한 순서가 있으면 그걸 먼저 따름
@@ -487,10 +489,10 @@ function viewToday() {
       }
       html += `<div class="sec">시간순</div><div class="list">${rows.join('')}</div>`;
     }
-    if (doneLast && !pend.length) html += `<div class="empty" style="padding:22px 12px">오늘 할 일을 모두 끝냈어요.</div>`;
+    if (doneLast && !pend.length) html += `<div class="empty" style="padding:22px 12px">${nFail ? `남은 할 일이 없어요. (못 한 것 ${nFail}개)` : '오늘 할 일을 모두 끝냈어요.'}</div>`;
     if (fin.length) {
       const f = isFolded('__done');
-      html += `<div class="grp ${f ? 'folded' : ''}"><div class="sec foldable" data-a="toggleFold" data-id="__done" role="button" aria-expanded="${!f}">완료${foldBtn()}<span class="count">${fin.length}</span></div>
+      html += `<div class="grp ${f ? 'folded' : ''}"><div class="sec foldable" data-a="toggleFold" data-id="__done" role="button" aria-expanded="${!f}">${nFail ? '완료 · 못 함' : '완료'}${foldBtn()}<span class="count">${nFail ? `${fin.length - nFail} · ${nFail}` : fin.length}</span></div>
         <div class="list">${fin.map(x => taskRow(x, mode)).join('')}</div></div>`;
     }
   }
@@ -1046,8 +1048,29 @@ const A = {
   goToday() { S.date = todayStr(); render(); },
   toggle(el) {
     const { kind, id } = el.dataset;
-    if (kind === 'routine') M.toggleRoutine(S.date, id);
-    else { const t = findTodo(id); if (t) M.patch('todos', t, 'done', !t.done); }
+    if (kind === 'routine') {
+      if (dayData(S.date).fails?.[id]) { M.setDay(S.date, ['fails', id], DEL); return; } // X → 빈칸
+      M.toggleRoutine(S.date, id);
+    } else {
+      const t = findTodo(id); if (!t) return;
+      if (t.failed && !t.done) { M.patch('todos', t, 'failed', DEL); return; }
+      M.patch('todos', t, 'done', !t.done);
+    }
+  },
+  // 꾹 누르기(PC는 우클릭) → 못 함(X) / 다시 하면 해제
+  markFail(el) {
+    const { kind, id } = el.dataset;
+    if (kind === 'routine') {
+      const on = !dayData(S.date).fails?.[id];
+      M.setDay(S.date, ['fails', id], on ? true : DEL);
+      if (on) M.setDay(S.date, ['checks', id], DEL);
+    } else {
+      const t = findTodo(id); if (!t) return;
+      const on = !t.failed || t.done;
+      M.patch('todos', t, 'failed', on ? true : DEL);
+      if (on && t.done) M.patch('todos', t, 'done', false);
+    }
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch { }
   },
   openItem(el) {
     const { kind, id } = el.dataset;
@@ -1365,6 +1388,32 @@ document.addEventListener('touchend', e => {
   else return;
   render(); slideIn(dir);
 }, { passive: true });
+
+// ===== 체크 동그라미 꾹 누르기 → 못 함(X) =====
+let lp = null, lpFired = 0, eatClick = 0;
+document.addEventListener('pointerdown', e => {
+  eatClick = 0; lpFired = 0; // 새로 누르기 시작하면 이전 꾹 누르기 처리는 끝
+  const c = e.target.closest('.check[data-a=toggle]'); if (!c) return;
+  clearTimeout(lp?.t);
+  lp = { el: c, x: e.clientX, y: e.clientY, t: setTimeout(() => { lpFired = Date.now(); A.markFail(c); lp = null; }, 480) };
+});
+document.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) { clearTimeout(lp.t); lp = null; } });
+['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => {
+  if (lp) { clearTimeout(lp.t); lp = null; }
+  if (lpFired && Date.now() - lpFired < 3000) { eatClick = Date.now(); lpFired = 0; }
+}));
+// 꾹 누른 손을 뗄 때 따라오는 클릭 한 번만 무시
+document.addEventListener('click', e => {
+  if (eatClick && Date.now() - eatClick < 400 && e.target.closest('.check')) { e.stopPropagation(); e.preventDefault(); }
+  eatClick = 0;
+}, true);
+document.addEventListener('contextmenu', e => {
+  const c = e.target.closest('.check[data-a=toggle]'); if (!c) return;
+  e.preventDefault();
+  if (lp) { clearTimeout(lp.t); lp = null; lpFired = Date.now(); A.markFail(c); return; } // 안드로이드 등: 꾹 누르기 중 메뉴 이벤트
+  if (lpFired && Date.now() - lpFired < 1500) return; // 꾹 누르기로 이미 처리됨
+  A.markFail(c);
+});
 
 // ===== 끌어서 순서 바꾸기 (≡ 손잡이) =====
 let drag = null;
