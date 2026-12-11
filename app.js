@@ -294,13 +294,15 @@ function schedText(r) {
 const catIndex = id => { const i = getCats().findIndex(c => c.id === id); return i < 0 ? 99 : i; };
 const hasSuccessor = id => Object.values(S.routines).some(x => x.prev === id);
 
+// 이 날만 따로 정한 시간이 있으면 그걸, 없으면 루틴 기본 시간 ('' = 이 날은 시간 없음)
+function routineTime(r, day) { const v = day?.times?.[r.id]; return typeof v === 'string' ? v : (r.time || ''); }
 function dayItems(date) {
   const m = month(ymOf(date));
   const day = m.days?.[ddOf(date)] || {};
   const occ = Object.values(S.routines).filter(r => occurs(r, date));
   const routines = occ.filter(r => !day.skip?.[r.id]).map(r => ({
     kind: 'routine', id: r.id, title: r.title, cat: r.cat, done: !!day.checks?.[r.id], failed: !day.checks?.[r.id] && !!day.fails?.[r.id],
-    memo: day.memos?.[r.id] || '', sort: r.order || 0, link: r.link || '', time: r.time || '',
+    memo: day.memos?.[r.id] || '', sort: r.order || 0, link: r.link || '', time: routineTime(r, day),
   }));
   const skipped = occ.filter(r => day.skip?.[r.id]);
   const todos = Object.values(m.todos || {}).filter(t => t.date === date).map(t => ({
@@ -845,6 +847,9 @@ function routineDaySheet(rid) {
     <div class="info">${fmtFull(d)}</div>
     ${r.link ? `<a class="btn primary" href="${esc(r.link)}" target="_blank" rel="noopener" style="text-decoration:none">바로가기 열기</a>` : ''}
     <form id="f" onsubmit="return false">
+      <div class="field"><span class="flabel">이 날 시간 (이 날에만 적용)</span>
+        <div class="timerow"><input class="inp" type="time" name="dayTime" value="${routineTime(r, day)}"><button class="pill" data-a="clearDayTime">시간 없음</button></div>
+        ${typeof day.times?.[rid] === 'string' ? `<button class="robar-reset" style="margin-top:6px;color:var(--accent)" data-a="resetDayTime">루틴 기본 시간으로 되돌리기${r.time ? ` (${esc(r.time)})` : ''}</button>` : `<p class="hint" style="margin:6px 2px 0">루틴 기본 시간: ${r.time ? esc(r.time) : '없음'}</p>`}</div>
       <label class="field"><span>이 날의 메모</span><textarea class="inp" name="memo" rows="5" placeholder="예: 스쿼트 60kg 5x5">${esc(day.memos?.[rid] || '')}</textarea></label>
       <div class="field"><span class="flabel">다른 날로 미루기</span><div class="timerow"><input class="inp" type="date" name="moveTo" value="${addDays(d, 1)}"><button class="pill" data-a="deferRoutine">미루기</button></div></div>
       <p class="hint">이 날은 제외되고, 고른 날짜에 같은 이름의 할 일로 추가돼요.</p>
@@ -1103,10 +1108,20 @@ const A = {
     closeSheet();
   },
   saveRoutineMemo() {
-    const memo = (new FormData($('#f')).get('memo') || '').trim();
+    const fd = new FormData($('#f'));
+    const memo = (fd.get('memo') || '').trim();
     M.setDay(F.date, ['memos', F.id], memo || DEL);
+    const r = S.routines[F.id], tm = fd.get('dayTime') || '';
+    if (r) {
+      const cur = dayData(F.date).times?.[F.id];
+      // 기본 시간과 같으면 따로 저장하지 않음
+      if (tm === (r.time || '')) { if (typeof cur === 'string') M.setDay(F.date, ['times', F.id], DEL); }
+      else if (tm !== cur) M.setDay(F.date, ['times', F.id], tm);
+    }
     closeSheet();
   },
+  clearDayTime() { $('#f [name=dayTime]').value = ''; },
+  resetDayTime() { M.setDay(F.date, ['times', F.id], DEL); routineDaySheet(F.id); },
   skipDay() { M.setDay(F.date, ['skip', F.id], true); closeSheet(); },
   unskipDay() { M.setDay(F.date, ['skip', F.id], DEL); closeSheet(); },
   clearDay() {
@@ -1257,7 +1272,7 @@ const A = {
     const to = new FormData($('#f')).get('moveTo');
     if (!to || to === F.date) return toast('옮길 날짜를 고르세요');
     M.setDay(F.date, ['skip', F.id], true);
-    M.put('todos', { id: newId(), title: r.title, cat: r.cat, date: to, memo: '', link: r.link || '', time: r.time || '', done: false, created: Date.now() });
+    M.put('todos', { id: newId(), title: r.title, cat: r.cat, date: to, memo: '', link: r.link || '', time: routineTime(r, dayData(F.date)), done: false, created: Date.now() });
     closeSheet(); toast(`${fmtFull(to)}로 미뤘어요`);
   },
   manageCats() { catManagerSheet(); },
